@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      reliability:
+        description: Run the isolated Canal and Outbox integration tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,5 +38,26 @@ jobs:
         with:
           name: verification-${{ github.sha }}-${{ github.run_attempt }}
           path: target/verification/
+          if-no-files-found: error
+          retention-days: 30
+  reliability:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.reliability }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Canal and Outbox
+        shell: pwsh
+        run: ./scripts/run-logic-audit.ps1 -Mode reliability
+      - name: Archive integration reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reliability-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            target/logic-audit/*/result.json
+            target/logic-audit/*/sources.sha256
+            target/logic-audit/*/maven.log
+            target/logic-audit/*/reports/TEST-*.xml
           if-no-files-found: error
           retention-days: 30

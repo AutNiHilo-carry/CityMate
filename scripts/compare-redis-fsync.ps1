@@ -18,16 +18,16 @@ try {
     if (-not $app.passed -or $app.redisFsync -ne $mode -or $app.redisAppendOnly -ne 'yes') {
       throw 'Actual Redis config or reconciliation invalid.'
     }
-    $results += @{ mode=$mode; runId=$manifest.runId; archive=('docs/transaction-profiles/' + $manifest.runId) }
+    $results += @{ mode=$mode; runId=$manifest.runId; archive=('target/verification/transaction-profiles/' + $manifest.runId) }
     $previousRun=$manifest.runId
   }
   $pair = @{ pairId=$pairId; generatedAt=[DateTimeOffset]::UtcNow.ToString('o'); runs=$results;
     deliberateVariable='isolated Redis appendfsync'; productionDurabilityChanged=$false;
     diagnosticOnly=$true; repeatedPair=$false }
-  $archiveDir=Join-Path $projectDir ('docs/fsync-comparisons/' + $pairId)
+  $archiveDir=Join-Path $projectDir ('target/verification/fsync-comparisons/' + $pairId)
   New-Item -ItemType Directory -Path $archiveDir | Out-Null
   $json=$pair | ConvertTo-Json -Depth 6
   [IO.File]::WriteAllText((Join-Path $archiveDir 'pair.json'),$json,(New-Object Text.UTF8Encoding($false)))
-  [IO.File]::WriteAllText((Join-Path $projectDir 'docs/phase6-fsync-comparison-pair.json'),$json,(New-Object Text.UTF8Encoding($false)))
+  [IO.File]::WriteAllText((Join-Path $projectDir 'target/verification/phase6-fsync-comparison-pair.json'),$json,(New-Object Text.UTF8Encoding($false)))
   Write-Output "Both isolated modes passed. Pair id: $pairId"
 } finally { Pop-Location }

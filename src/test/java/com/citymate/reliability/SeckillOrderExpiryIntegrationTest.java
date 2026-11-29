@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.citymate.IntegrationEvidence;
 import com.citymate.dto.Result;
 import com.citymate.dto.UserDTO;
 import com.citymate.mapper.BusinessOutboxMapper;
@@ -18,7 +19,6 @@ import com.citymate.service.impl.SeckillServiceImpl;
 import com.citymate.service.impl.VoucherOrderServiceImpl;
 import com.citymate.utils.UserHolder;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -439,6 +439,6 @@ class SeckillOrderExpiryIntegrationTest {
     result.put("cases", CASES);
     new ObjectMapper()
         .writerWithDefaultPrettyPrinter()
-        .writeValue(Paths.get("docs/phase5-order-expiry-evidence.json").toFile(), result);
+        .writeValue(IntegrationEvidence.file("phase5-order-expiry-evidence.json").toFile(), result);
   }
 }

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cn.hutool.json.JSONUtil;
+import com.citymate.IntegrationEvidence;
 import com.citymate.controller.UploadController;
 import com.citymate.dto.Result;
 import com.citymate.dto.ShopSearchDTO;
@@ -214,8 +215,7 @@ class ReliabilityIntegrationTest {
     report.put("passed", true);
     report.put("brokerEnabled", false);
     report.put("trace", trace);
-    Path path = java.nio.file.Paths.get("docs/phase3-" + name + "-evidence.json");
-    Files.createDirectories(path.getParent());
+    Path path = IntegrationEvidence.file("phase3-" + name + "-evidence.json");
     Files.write(
         path, JSONUtil.toJsonPrettyStr(report).getBytes(java.nio.charset.StandardCharsets.UTF_8));
   }
@@ -743,7 +743,7 @@ class ReliabilityIntegrationTest {
 
   @Test
   void defaultFrontendImagePathsAndLegacyDeleteKeepOwnershipChecks() throws Exception {
-    Path directory = Files.createTempDirectory("hmdp-images-");
+    Path directory = Files.createTempDirectory("citymate-images-");
     Object original = ReflectionTestUtils.getField(media, "uploadDir");
     Object storageOriginal = ReflectionTestUtils.getField(mediaStorage, "uploadDir");
     ReflectionTestUtils.setField(media, "uploadDir", directory.toString());

@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -64,13 +66,16 @@ class AgentQueryIntegrationTest {
   }
 
   private ResponseEntity<String> post(boolean login) {
+    return post(login, "{\"query\":\"有哪些商户分类\"}");
+  }
+
+  private ResponseEntity<String> post(boolean login, String query) {
     HttpHeaders headers = new HttpHeaders();
     headers.setContentType(MediaType.APPLICATION_JSON);
     if (login) {
       headers.set("authorization", token);
     }
-    return http.postForEntity(
-        "/agent/query", new HttpEntity<>("{\"query\":\"有哪些商户分类\"}", headers), String.class);
+    return http.postForEntity("/agent/query", new HttpEntity<>(query, headers), String.class);
   }
 
   @Test
@@ -172,7 +177,8 @@ class AgentQueryIntegrationTest {
     source.setTitle("进度规则");
     source.setKind("PLATFORM_FAQ");
     source.setExpectedVersion(0);
-    source.setContent("极光受理凭证不表示付款，SUCCESS表示订单已落库。");
+    String quote = "极光受理凭证的SUCCESS状态表示订单已落库，不表示付款";
+    source.setContent(quote + "。");
     assertTrue(knowledge.publish(source).getSuccess());
     JsonNode call =
         json.readTree(
@@ -187,10 +193,19 @@ class AgentQueryIntegrationTest {
                     "{\"needsClarification\":false,\"answer\":\"SUCCESS不表示付款\",\"citations\":[1]}")
                 + "}}");
     when(model.toolTurn(anyList(), anyList(), anyInt())).thenReturn(call, end);
-    JsonNode data = json.readTree(post(true).getBody()).path("data");
+    when(model.completeBounded(anyString(), contains(quote), anyInt()))
+        .thenReturn(
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"sourceType\":\"KNOWLEDGE\","
+                + "\"sourceId\":1,\"quote\":"
+                + json.writeValueAsString(quote)
+                + "}]}");
+    JsonNode data =
+        json.readTree(post(true, "{\"query\":\"极光受理凭证SUCCESS表示已付款吗\"}").getBody())
+            .path("data");
     assertEquals("ANSWERED", data.path("status").asText());
     assertEquals("OK", data.path("steps").get(0).path("status").asText());
     assertEquals(sourceKey, data.path("sources").get(0).path("sourceKey").asText());
     assertEquals(1, data.path("sources").get(0).path("version").asInt());
+    verify(model).completeBounded(anyString(), contains(quote), anyInt());
   }
 }

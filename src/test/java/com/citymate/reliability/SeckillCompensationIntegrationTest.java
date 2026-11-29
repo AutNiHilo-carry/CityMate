@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.citymate.IntegrationEvidence;
 import com.citymate.dto.Result;
 import com.citymate.dto.UserDTO;
 import com.citymate.mapper.BusinessOutboxMapper;
@@ -17,7 +18,6 @@ import com.citymate.service.impl.SeckillServiceImpl;
 import com.citymate.service.impl.VoucherOrderServiceImpl;
 import com.citymate.utils.UserHolder;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -380,6 +380,6 @@ class SeckillCompensationIntegrationTest {
     result.put("cases", CASES);
     new ObjectMapper()
         .writerWithDefaultPrettyPrinter()
-        .writeValue(Paths.get("docs/phase4-compensation-evidence.json").toFile(), result);
+        .writeValue(IntegrationEvidence.file("phase4-compensation-evidence.json").toFile(), result);
   }
 }

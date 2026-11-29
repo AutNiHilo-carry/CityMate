@@ -107,7 +107,7 @@ public class MediaServiceImpl implements IMediaService {
         });
   }
 
-  @Value("${hmdp.upload-dir:" + SystemConstants.IMAGE_UPLOAD_DIR + "}")
+  @Value("${hmdp.upload-dir:" + SystemConstants.DEFAULT_IMAGE_UPLOAD_DIR + "}")
   private String uploadDir;
 
   @Override

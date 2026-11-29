@@ -2,20 +2,20 @@
 const {chromium}=require('../target/ui-audit-tools/node_modules/playwright-core');
 const http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert/strict');
 (async()=>{
- const root=path.resolve('frontend'),picturesRoot=path.resolve('../nginx-1.18.0/html/hmdp/imgs');
+ const root=path.resolve(__dirname,'../frontend');
  const out=path.resolve('target/consumer-ui-checks');fs.mkdirSync(out,{recursive:true});
  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp'};
  const server=http.createServer((req,res)=>{
-  let file,allowed;
-  try{const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);allowed=name.startsWith('/imgs/')?picturesRoot:root;file=path.resolve(allowed,'.'+(allowed===picturesRoot?name.slice(5):name));}
+  let file;
+  try{const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);file=path.resolve(root,'.'+name);}
   catch{res.writeHead(400);return res.end();}
-  if(!file.startsWith(allowed+path.sep)&&file!==allowed){res.writeHead(403);return res.end();}
+  if(!file.startsWith(root+path.sep)&&file!==root){res.writeHead(403);return res.end();}
   if(file===root||file.endsWith('.html'))file=path.join(root,'index.html');
   fs.readFile(file,(error,bytes)=>{if(error){res.writeHead(404);res.end();}else{res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});res.end(bytes);}});
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port;
- const photo='/imgs/blogs/0/0/feb2a83e-5646-46c0-a982-5e43fed31b22.jpg';
+ const photo='/assets/hangzhou-terrace.png';
  const shops=[{id:1,typeId:1,name:'运河边的茶餐厅',images:photo,area:'运河',address:'运河路 18 号',openHours:'10:00–22:00',avgPrice:50,score:48,comments:128},
   {id:2,typeId:2,name:'周末欢唱 KTV',images:photo,area:'西湖',address:'西湖路 8 号',avgPrice:80,score:45,comments:62}];
  const blogs=[1,2,3].map((id)=>({id,userId:'991',shopId:1,name:'周末探店的人',title:['运河边的午餐，简单又舒服','和朋友约一顿周末下午茶','店里值得尝试的几道小菜'][id-1],images:photo,content:'这次和朋友来运河边吃午餐，店内安静，出发前记得查看优惠券使用规则。',liked:id*3,isLike:false}));

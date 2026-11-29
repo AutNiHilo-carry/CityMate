@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import urllib.request
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 CATEGORIES = [
@@ -138,7 +139,10 @@ def main():
               'existingRowsUpdated': 0, 'ordersCreated': 0, 'seckillChanged': False,
               'shopHttpChecks': checks, 'knowledgePublished': False,
               'note': 'Illustrated fictional stores. No real ratings, purchases, payment, or model calls.'}
-    (ROOT / 'docs/demo-data-verification.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    output = ROOT / 'target/verification/demo-data' / uuid4().hex / 'summary.json'
+    output.parent.mkdir(parents=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(f'Report: {output}')
     print(json.dumps(report, ensure_ascii=False))
 
 

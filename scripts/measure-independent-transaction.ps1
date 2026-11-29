@@ -55,13 +55,13 @@ try {
   if (-not $report.passed -or $report.runId -ne $runId -or $report.rounds.Count -ne 3 -or $report.redisFsync -ne $RedisFsync) {
     throw 'Missing or stale application report.'
   }
-  $archiveDir = Join-Path $projectDir ('docs/transaction-profiles/' + $runId)
+  $archiveDir = Join-Path $projectDir ('target/verification/transaction-profiles/' + $runId)
   New-Item -ItemType Directory -Path $archiveDir | Out-Null
   Copy-Item -LiteralPath $rawReport -Destination (Join-Path $archiveDir 'application.json')
   Copy-Item -LiteralPath (Join-Path $exchange 'observations.json') -Destination (Join-Path $archiveDir 'observations.json')
   if (-not $NoUpdateLatest) {
-    Copy-Item -LiteralPath $rawReport -Destination (Join-Path $projectDir 'docs/phase6-independent-profile.json')
-    Copy-Item -LiteralPath (Join-Path $exchange 'observations.json') -Destination (Join-Path $projectDir 'docs/phase6-independent-observations.json')
+    Copy-Item -LiteralPath $rawReport -Destination (Join-Path $projectDir 'target/verification/phase6-independent-profile.json')
+    Copy-Item -LiteralPath (Join-Path $exchange 'observations.json') -Destination (Join-Path $projectDir 'target/verification/phase6-independent-observations.json')
   }
   $manifest = @{ runId = $runId; redisFsync = $report.redisFsync; archive = $archiveDir }
   [IO.File]::WriteAllText((Join-Path $projectDir 'target/transaction-profile/last-run.json'),

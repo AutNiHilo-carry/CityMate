@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class MediaStorage {
-  @Value("${hmdp.upload-dir:" + SystemConstants.IMAGE_UPLOAD_DIR + "}")
+  @Value("${hmdp.upload-dir:" + SystemConstants.DEFAULT_IMAGE_UPLOAD_DIR + "}")
   private String uploadDir;
 
   public static String normalize(String path) {

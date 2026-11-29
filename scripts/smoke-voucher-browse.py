@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
+from uuid import uuid4
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8080/api")
-    parser.add_argument("--report", default="docs/voucher-browse-verification.json")
+    parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     checks = []
 
@@ -79,8 +80,11 @@ def main():
               "browserVisualCheck": False,
               "jarSha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
               "sourceHashes": {f: hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in sources}}
-    Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-                                 encoding="utf-8")
+    root = Path(__file__).resolve().parents[1]
+    output = args.report or root / "target/verification/voucher-browse" / uuid4().hex / "summary.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Report: {output}")
     print(json.dumps({"checksPassed": len(checks), "observedTotal": first["total"]}))
 
 

@@ -35,6 +35,7 @@ build/
 # Local credentials (keep example templates in Git)
 /.env
 /dev/.env
+/dev/uploads/
 
 # Generated dependencies, local credential variants and diagnostic logs
 **/node_modules/

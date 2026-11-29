@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILES = (
     'Dockerfile', '.dockerignore', '.env.example', 'compose.yml',
-    'nginx.conf', 'init-env.sh', 'init-images.sh', 'README.md',
+    'nginx.conf', 'demo-images.conf', 'init-env.sh', 'init-images.sh', 'README.md',
 )
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif'}
 
@@ -37,6 +37,7 @@ def copy_tree(source, destination, images_only=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / 'target/citymate-cloud-release.tar.gz')
+    parser.add_argument('--images-dir', type=Path, help='Optional licensed seed images directory.')
     args = parser.parse_args()
     jar = ROOT / 'target/citymate-0.0.1-SNAPSHOT.jar'
     if not jar.is_file():
@@ -44,9 +45,8 @@ def main():
     inputs = [ROOT / 'pom.xml', *ROOT.glob('src/main/**/*')]
     if any(p.is_file() and p.stat().st_mtime > jar.stat().st_mtime for p in inputs):
         parser.error('JAR predates current source/configuration. Rebuild before packaging.')
-    images = ROOT.parent / 'nginx-1.18.0/html/hmdp/imgs'
-    if not images.is_dir():
-        parser.error(f'Initial image directory is missing: {images}')
+    if args.images_dir is not None and not args.images_dir.is_dir():
+        parser.error(f'Initial image directory is missing: {args.images_dir}')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='citymate-cloud-package-') as temporary:
         bundle = Path(temporary) / 'citymate-cloud'
@@ -58,7 +58,8 @@ def main():
         (bundle / 'frontend').mkdir()
         (bundle / 'images').mkdir()
         copy_tree(ROOT / 'frontend', bundle / 'frontend')
-        copy_tree(images, bundle / 'images', images_only=True)
+        if args.images_dir is not None:
+            copy_tree(args.images_dir, bundle / 'images', images_only=True)
         manifest = {
             p.relative_to(bundle).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(bundle.rglob('*')) if p.is_file()

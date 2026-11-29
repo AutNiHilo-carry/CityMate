@@ -44,11 +44,16 @@ def select_tests(root):
 
 def fingerprint(root):
     paths = [root / 'pom.xml']
-    for folder in ('src', 'config', 'scripts', 'frontend', '.github'):
+    extensions = {'.java', '.xml', '.yaml', '.yml', '.py', '.ps1', '.js', '.cjs',
+                  '.json', '.html', '.css', '.lua', '.sql', '.sh', '.conf'}
+    deployment_files = {'Dockerfile', '.dockerignore', '.env.example'}
+    for folder in ('src', 'config', 'scripts', 'frontend', '.github', 'deploy', 'dev'):
         paths.extend(p for p in (root / folder).rglob('*')
-                     if p.is_file() and p.suffix in
-                     {'.java', '.xml', '.yaml', '.yml', '.py', '.ps1', '.js', '.cjs',
-                      '.json', '.html', '.css', '.lua', '.sql', '.sh'}
+                     if p.is_file() and not p.is_symlink()
+                     and not (folder == 'dev' and p.is_relative_to(root / 'dev/uploads'))
+                     and (not p.name.startswith('.env') or p.name == '.env.example')
+                     and (p.suffix in extensions
+                          or (folder in {'deploy', 'dev'} and p.name in deployment_files))
                      and not {'node_modules', '__pycache__', 'target'}.intersection(p.parts))
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(paths) if p.is_file()}

@@ -14,7 +14,7 @@ assert result['exitCode'] == 0
 log_bytes = (run / 'maven.log').read_bytes()
 log = log_bytes.decode('utf-16' if log_bytes.startswith(b'\xff\xfe') else 'utf-8', errors='replace')
 assert 'BUILD SUCCESS' in log
-archive = root / 'docs/agent-verifications/2026-11-09' / run_id
+archive = root / 'target/verification/agent-verifications' / run_id
 archive.mkdir(parents=True, exist_ok=True)
 cases = {}
 suites = []
@@ -65,7 +65,8 @@ metadata = dict(
     failedAttemptsNotCounted=['5cf93f66e0404b3bbc2bce99d7e6d039',
                              '0ee4c2e2e2b643298da90cb701d786c2',
                              '30c355c370364cf69de3946ba6cce2ab'])
-target = root / 'docs/phase7-agent-verification.json'
-target.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+summary = json.dumps(metadata, indent=2, ensure_ascii=False) + '\n'
+(archive / 'summary.json').write_text(summary, encoding='utf-8')
+(archive.parent / 'latest.json').write_text(summary, encoding='utf-8')
 print(json.dumps({'tests': len(cases), 'newTests': agent_count + 1,
                   'frontend': 21, 'runId': run_id}))

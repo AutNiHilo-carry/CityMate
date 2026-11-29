@@ -7,15 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.citymate.IntegrationEvidence;
 import com.citymate.dto.Result;
 import com.citymate.entity.Shop;
 import com.citymate.service.IShopService;
 import com.citymate.service.impl.OutboxRelayServiceImpl;
 import com.citymate.utils.CacheClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -322,8 +321,7 @@ class CacheInvalidationRecoveryIntegrationTest {
     report.put("backoffNote", "Retry eligibility advanced by test SQL; timing is not benchmarked");
     report.put("passed", CASES.size() == 3);
     report.put("cases", CASES);
-    Path path = Paths.get("docs/phase2-cache-recovery-evidence.json");
-    Files.createDirectories(path.getParent());
+    Path path = IntegrationEvidence.file("phase2-cache-recovery-evidence.json");
     new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(path.toFile(), report);
   }
 }

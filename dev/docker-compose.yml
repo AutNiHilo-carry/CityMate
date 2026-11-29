@@ -165,7 +165,7 @@ services:
     volumes:
       - ..:/workspace
       - maven-cache:/root/.m2
-      - ../../nginx-1.18.0/html/hmdp/imgs:/uploads
+      - ${HMDP_UPLOADS_DIR:-./uploads}:/uploads
     depends_on:
       mysql:
         condition: service_healthy
@@ -185,8 +185,9 @@ services:
       - '127.0.0.1:${HMDP_WEB_PORT:-8080}:80'
     volumes:
       - ${HMDP_FRONTEND_DIR:-../frontend}:/usr/share/nginx/html:ro
-      - ../../nginx-1.18.0/html/hmdp/imgs:/usr/share/nginx/hmdp-images:ro
+      - ${HMDP_UPLOADS_DIR:-./uploads}:/usr/share/nginx/citymate-images:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../deploy/demo-images.conf:/etc/nginx/citymate-demo-images.conf:ro
     depends_on:
       - java
   prometheus:

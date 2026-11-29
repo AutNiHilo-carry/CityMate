@@ -12,7 +12,7 @@ for value in (test_run, release_run):
 test = root / 'target/logic-audit' / test_run
 release = root / 'target/local-releases' / release_run
 assert json.loads((test / 'result.json').read_text(encoding='utf-8-sig'))['exitCode'] == 0
-archive = root / 'docs/claim-confirmation' / test_run
+archive = root / 'target/verification/claim-confirmation' / test_run
 archive.mkdir(parents=True, exist_ok=True)
 cases = set()
 for file in sorted((test / 'reports').glob('TEST-*.xml')):
@@ -56,6 +56,6 @@ report = dict(date='2026-11-10', stage='USER_CONFIRMED_CLAIM', testRun=test_run,
               limitations=['preview is not an atomic price reservation', 'first 20 shop vouchers only',
                            'unknown submission has no automatic retry', 'no real payment or refund'],
               sourceHashes={p: hashlib.sha256((root / p).read_bytes()).hexdigest() for p in paths})
-(root / 'docs/claim-confirmation-verification.json').write_text(
+(archive / 'summary.json').write_text(
     json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 print(json.dumps({'backendTests': len(cases), 'frontendTests': 31, 'releaseRun': release_run}))

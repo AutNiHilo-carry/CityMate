@@ -96,7 +96,7 @@ services:
   if ($LASTEXITCODE -ne 0) { throw 'Packaged application reconciliation failed.' }
   $report = Get-Content -LiteralPath (Join-Path $exchange 'application.json') -Raw | ConvertFrom-Json
   if (-not $report.passed -or $report.runId -ne $runId -or $report.cases.Count -ne 1 -or $report.executionMode -ne 'packaged-jar-transaction-recovery') { throw 'Missing or stale packaged profile report.' }
-  $archive = Join-Path $projectDir ('docs/transaction-recoveries/' + $runId)
+  $archive = Join-Path $projectDir ('target/verification/transaction-recoveries/' + $runId)
   New-Item -ItemType Directory -Path $archive | Out-Null
   foreach ($file in @('application.json','980801-evidence.json','artifact.json','runtime.json')) {
     Copy-Item -LiteralPath (Join-Path $exchange $file) -Destination (Join-Path $archive $file)

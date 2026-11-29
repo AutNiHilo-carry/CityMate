@@ -94,8 +94,11 @@ def main():
               'failures': 0, 'demoUsersOnly': True, 'temporarySessionsDeleted': True,
               'initialSavedFlagsRestored': True, 'realFavoriteWrites': True,
               'ordersCreated': 0, 'modelCalls': 0}
-    (Path(__file__).resolve().parents[1] / 'docs/favorites-live-verification.json').write_text(
-        json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    root = Path(__file__).resolve().parents[1]
+    output = root / 'target/verification/favorites-live' / uuid.uuid4().hex / 'summary.json'
+    output.parent.mkdir(parents=True)
+    output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    print(f'Report: {output}')
     print(json.dumps(report))
 
 

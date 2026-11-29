@@ -3,15 +3,14 @@ package com.citymate.reliability;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.citymate.IntegrationEvidence;
 import com.citymate.service.impl.SeckillServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -309,8 +308,7 @@ class TransactionBaselineIntegrationTest {
       passed = true;
     } finally {
       report.put("passed", passed);
-      Path path = Paths.get("docs/phase6-transaction-baseline.json");
-      Files.createDirectories(path.getParent());
+      Path path = IntegrationEvidence.file("phase6-transaction-baseline.json");
       json.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), report);
     }
     assertTrue(passed);

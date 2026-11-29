@@ -26,7 +26,7 @@ deployment = json.loads((release / 'deployment.json').read_text(encoding='utf-8-
 artifact = json.loads((release / 'artifact.json').read_text())
 assert deployment['status'] == 'JAVA_UPDATED_HEALTHY' and deployment['databaseContainersPreserved']
 assert live['jarSha256'] == artifact['jarSha256'] == deployment['installedJarSha256']
-archive = root / 'docs/agent-live' / live_run
+archive = root / 'target/verification/agent-live' / live_run
 archive.mkdir(parents=True, exist_ok=True)
 unique = set()
 for file in sorted((test / 'reports').glob('TEST-*.xml')):
@@ -82,7 +82,7 @@ report = dict(date='2026-11-09', testRun=test_run, releaseRun=release_run, liveR
               priorLiveRuns=prior_runs,
               firstAttemptIncludedInSuccessRate=False,
               sourceHashes={path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in paths})
-(root / 'docs/phase7-agent-live-verification.json').write_text(
+(archive / 'summary.json').write_text(
     json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 print(json.dumps({'backendTests': len(unique), 'liveRun': live_run,
                   'selectedTasks': report['selectedTasks']}))

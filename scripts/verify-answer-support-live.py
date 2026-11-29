@@ -1,4 +1,4 @@
-"""Opt-in live review of eight synthetic answers using local Compose credentials, never printed."""
+"""Opt-in live review of nine synthetic answers using local Compose credentials, never printed."""
 import datetime as dt
 import hashlib
 import importlib.util
@@ -41,7 +41,7 @@ def main():
     ci = load_module('ci_evidence', ROOT / 'scripts/run-ci.py')
     before = ci.fingerprint(ROOT)
     manifest = {'startedAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'status': 'STARTED',
-                'sourceSha256': before, 'commands': [], 'maximumSyntheticReviews': 8,
+                'sourceSha256': before, 'commands': [], 'maximumSyntheticReviews': 9,
                 'credentialValuesArchived': False, 'businessServicesStarted': False}
     compose = []
     started = False

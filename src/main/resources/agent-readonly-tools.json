@@ -71,7 +71,7 @@
           },
           "size": {
             "type": "integer",
-            "description": "1到20，建议5"
+            "description": "1到20。用户明确指定候选或对比数量时，填写该数量（单次最多20家）；未指定时建议5"
           },
           "sort": {
             "type": "string",

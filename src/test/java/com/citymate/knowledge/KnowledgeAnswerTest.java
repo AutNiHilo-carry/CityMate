@@ -59,9 +59,9 @@ class KnowledgeAnswerTest {
         .thenReturn("{\"answerable\":true,\"answer\":\"SUCCESS 表示落库，不代表付款。\",\"citations\":[1]}");
     when(model.completeBounded(anyString(), anyString(), anyInt()))
         .thenReturn(
-            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,"
-                + "\"sourceType\":\"KNOWLEDGE\",\"sourceId\":1,"
-                + "\"quote\":\"SUCCESS 表示落库，不表示付款。\"}]}");
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"witnesses\":["
+                + "{\"sourceType\":\"KNOWLEDGE\",\"sourceId\":1,"
+                + "\"quote\":\"SUCCESS 表示落库，不表示付款。\"}]}]}");
   }
 
   @AfterEach

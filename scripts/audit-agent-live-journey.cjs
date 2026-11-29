@@ -54,11 +54,15 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto'),assert=requ
   }
   const search=await ask('find-shops','找杭州两家名称带“演示”的美食店，人均50元以内，列出商圈和人均供我比较。请实际查询，不要领取或付款。');
   const latest=page.locator('.ai-exchange').last();
-  check('real_model_shop_search',search.status==='ANSWERED'&&(search.observations||[]).some(o=>o.tool==='searchShops'&&o.result?.status==='OK'&&o.result.data?.items?.length>=2));
-  const compare=latest.getByRole('button',{name:/对比前[23]家店铺/});
+  const foundShops=(search.observations||[]).flatMap(o=>
+   o.tool==='searchShops'&&o.result?.status==='OK'?o.result.data?.items||[]:[]);
+  const shopNames=[...new Set(foundShops.map(shop=>shop.name?.replace(/^【演示】/,'')))];
+  check('real_model_shop_search',search.status==='ANSWERED'&&shopNames.length===2&&
+   shopNames.every(name=>name&&search.answer?.includes(name)));
+  const compare=latest.getByRole('button',{name:'对比前2家店铺',exact:true});
   if(await compare.count()){
    await compare.click();await latest.locator('.ai-comparison-shop').first().waitFor();
-   check('comparison_of_live_tool_results',await latest.locator('.ai-comparison-shop').count()>=2);
+   check('comparison_of_live_tool_results',await latest.locator('.ai-comparison-shop').count()===2);
    await page.screenshot({path:path.join(out,'comparison.png'),fullPage:true});
   }else check('comparison_of_live_tool_results',false,'No comparable live candidates');
   await page.getByRole('button',{name:'使用规则',exact:true}).click();

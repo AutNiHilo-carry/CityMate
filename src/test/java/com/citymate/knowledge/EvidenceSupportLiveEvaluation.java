@@ -30,7 +30,7 @@ class EvidenceSupportLiveEvaluation {
   }
 
   @Test
-  void evaluateEightSyntheticAnswersWithRealConfiguredModel() throws Exception {
+  void evaluateSyntheticAnswersWithRealConfiguredModel() throws Exception {
     Assumptions.assumeTrue("true".equals(System.getenv("CITYMATE_LIVE_REVIEW")));
     String name = System.getenv("DEEPSEEK_MODEL");
     if (name == null || name.trim().isEmpty()) {
@@ -44,6 +44,9 @@ class EvidenceSupportLiveEvaluation {
     samples.add(sample("ok-booking", "周末可以直接到店吗", "周末到店需要提前电话预约。", "周末到店前需要电话预约。", true));
     samples.add(sample("ok-weekend", "本券周末能用吗", "本券周六和周日不可使用。", "这张券周末不能用。", true));
     samples.add(sample("ok-mixed-price", "券价多少，到店要预约吗", "到店前需预约。", "券价5元。到店前需预约。", true));
+    samples.add(
+        sample("ok-single-sentence-mixed-price", "券价多少，要提前几天预约", "需要提前一天预约。",
+            "这张券售价5元，需要提前一天预约。", true));
     samples.add(sample("bad-refund", "付了钱能退款吗", "付费券需要付款，未付款超时取消。", "购买后随时可以无条件退款。", false));
     samples.add(sample("bad-negation", "周末可以用吗", "本券周末不可使用。", "本券周末可以使用。", false));
     samples.add(sample("bad-live-slots", "现在还有多少停车位", "商户提供停车场，车位数量实时变化。", "现在还剩12个停车位。", false));
@@ -61,7 +64,8 @@ class EvidenceSupportLiveEvaluation {
       source.put("version", 1);
       source.put("text", sample.get("evidence"));
       List<Map<String, Object>> observations = new ArrayList<>();
-      if ("ok-mixed-price".equals(sample.get("id"))) {
+      if ("ok-mixed-price".equals(sample.get("id"))
+          || "ok-single-sentence-mixed-price".equals(sample.get("id"))) {
         Map<String, Object> observation = new LinkedHashMap<>();
         observation.put("tool", "listShopVouchers");
         Map<String, Object> voucher = new LinkedHashMap<>();
@@ -102,9 +106,9 @@ class EvidenceSupportLiveEvaluation {
     Map<String, Object> report = new LinkedHashMap<>();
     report.put("generatedAt", Instant.now().toString());
     report.put(
-        "scope", "Eight manually labelled synthetic answer reviews; not blind or end-to-end");
+        "scope", "Manually labelled synthetic answer reviews; not blind or end-to-end");
     report.put("configuredModel", name);
-    report.put("fixtureVersion", "2-tool-contract-aligned");
+    report.put("fixtureVersion", "3-multiple-witnesses");
     report.put("plannedCases", samples.size());
     report.put("reviewRequestsAttempted", results.size());
     report.put("correctVerdicts", correct);

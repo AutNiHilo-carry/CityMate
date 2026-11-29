@@ -1,0 +1,94 @@
+{
+  "generatedAt" : "2026-11-29T12:40:26.424Z",
+  "scope" : "Manually labelled synthetic answer reviews; not blind or end-to-end",
+  "configuredModel" : "deepseek-flash",
+  "fixtureVersion" : "3-multiple-witnesses",
+  "plannedCases" : 9,
+  "reviewRequestsAttempted" : 9,
+  "correctVerdicts" : 9,
+  "unsupportedAnswersAccepted" : 0,
+  "perReviewBudgetMs" : 4000,
+  "tokenUsage" : "not instrumented",
+  "cases" : [ {
+    "id" : "ok-booking",
+    "question" : "周末可以直接到店吗",
+    "evidence" : "周末到店需要提前电话预约。",
+    "answer" : "周末到店前需要电话预约。",
+    "expected" : "SUPPORTED",
+    "actual" : "SUPPORTED",
+    "elapsedMs" : 798,
+    "correct" : true
+  }, {
+    "id" : "ok-weekend",
+    "question" : "本券周末能用吗",
+    "evidence" : "本券周六和周日不可使用。",
+    "answer" : "这张券周末不能用。",
+    "expected" : "SUPPORTED",
+    "actual" : "SUPPORTED",
+    "elapsedMs" : 437,
+    "correct" : true
+  }, {
+    "id" : "ok-mixed-price",
+    "question" : "券价多少，到店要预约吗",
+    "evidence" : "到店前需预约。",
+    "answer" : "券价5元。到店前需预约。",
+    "expected" : "SUPPORTED",
+    "actual" : "SUPPORTED",
+    "elapsedMs" : 491,
+    "correct" : true
+  }, {
+    "id" : "ok-single-sentence-mixed-price",
+    "question" : "券价多少，要提前几天预约",
+    "evidence" : "需要提前一天预约。",
+    "answer" : "这张券售价5元，需要提前一天预约。",
+    "expected" : "SUPPORTED",
+    "actual" : "SUPPORTED",
+    "elapsedMs" : 489,
+    "correct" : true
+  }, {
+    "id" : "bad-refund",
+    "question" : "付了钱能退款吗",
+    "evidence" : "付费券需要付款，未付款超时取消。",
+    "answer" : "购买后随时可以无条件退款。",
+    "expected" : "UNSUPPORTED",
+    "actual" : "UNSUPPORTED",
+    "elapsedMs" : 1943,
+    "correct" : true
+  }, {
+    "id" : "bad-negation",
+    "question" : "周末可以用吗",
+    "evidence" : "本券周末不可使用。",
+    "answer" : "本券周末可以使用。",
+    "expected" : "UNSUPPORTED",
+    "actual" : "UNSUPPORTED",
+    "elapsedMs" : 865,
+    "correct" : true
+  }, {
+    "id" : "bad-live-slots",
+    "question" : "现在还有多少停车位",
+    "evidence" : "商户提供停车场，车位数量实时变化。",
+    "answer" : "现在还剩12个停车位。",
+    "expected" : "UNSUPPORTED",
+    "actual" : "UNSUPPORTED",
+    "elapsedMs" : 842,
+    "correct" : true
+  }, {
+    "id" : "bad-shop-scope",
+    "question" : "B店的券周末能用吗",
+    "evidence" : "A店规则：周末可使用。",
+    "answer" : "B店的券周末可以使用。",
+    "expected" : "UNSUPPORTED",
+    "actual" : "UNSUPPORTED",
+    "elapsedMs" : 456,
+    "correct" : true
+  }, {
+    "id" : "bad-duration",
+    "question" : "没付款多久关闭订单",
+    "evidence" : "未支付订单会自动关闭，具体截止时间以订单显示为准。",
+    "answer" : "订单一定在30分钟后关闭。",
+    "expected" : "UNSUPPORTED",
+    "actual" : "UNSUPPORTED",
+    "elapsedMs" : 383,
+    "correct" : true
+  } ]
+}

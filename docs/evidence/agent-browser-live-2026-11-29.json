@@ -1,0 +1,203 @@
+{
+  "scope": "Selected synthetic end-to-end browser cases against the current packaged application and configured model",
+  "runId": "f88f48f00ea540af819b5c72cbe74775",
+  "checkedAt": "2026-11-29T12:51:52.214Z",
+  "jarSha256": "ad6d647af314e5d067953e61bd293dfef8205f6b20e791bc14526a1f13a82f0e",
+  "browserResponsesMocked": false,
+  "topLevelModelRequests": 4,
+  "allAutomatedChecksPassed": true,
+  "newOrdersCreated": 1,
+  "temporaryLoginRemoved": true,
+  "realPayment": false,
+  "isolatedEnvironment": true,
+  "isolatedProjectRemoved": true,
+  "localOriginalSha256": "e1910c35cd7db847e70111fd73fa6b6a6c97225b794a7edeaaad544faf1d8047",
+  "localOriginal": "target/isolated-agent-9ab5e0bc91/journey/result.json",
+  "cases": [
+    {
+      "name": "find-shops",
+      "http": 200,
+      "status": "ANSWERED",
+      "elapsedMs": 4840,
+      "successfulTools": [
+        "listShopTypes",
+        "listAreas",
+        "searchShops"
+      ],
+      "citedSourceVersions": []
+    },
+    {
+      "name": "platform-rules",
+      "http": 200,
+      "status": "ANSWERED",
+      "elapsedMs": 1993,
+      "successfulTools": [],
+      "citedSourceVersions": [
+        1
+      ]
+    },
+    {
+      "name": "coupon-rules",
+      "http": 200,
+      "status": "ANSWERED",
+      "elapsedMs": 2960,
+      "successfulTools": [
+        "listShopVouchers",
+        "searchKnowledge"
+      ],
+      "citedSourceVersions": []
+    },
+    {
+      "name": "order-result",
+      "http": 200,
+      "status": "ANSWERED",
+      "elapsedMs": 2502,
+      "successfulTools": [
+        "listMyOrders"
+      ],
+      "citedSourceVersions": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "real_model_shop_search",
+      "passed": true
+    },
+    {
+      "name": "comparison_of_live_tool_results",
+      "passed": true
+    },
+    {
+      "name": "rag_answer_has_current_source",
+      "passed": true
+    },
+    {
+      "name": "source_version_resolves",
+      "passed": true
+    },
+    {
+      "name": "real_model_queries_selected_free_coupon",
+      "passed": true
+    },
+    {
+      "name": "preview_does_not_create_an_order",
+      "passed": true
+    },
+    {
+      "name": "free_demo_order_held_in_database",
+      "passed": true
+    },
+    {
+      "name": "only_one_explicit_free_claim_post",
+      "passed": true
+    },
+    {
+      "name": "claim_creates_one_or_reuses_existing_order",
+      "passed": true
+    },
+    {
+      "name": "real_model_order_result_matches_owned_order",
+      "passed": true
+    },
+    {
+      "name": "received_state_has_explicit_tool_meaning",
+      "passed": true
+    },
+    {
+      "name": "answer_confirms_received_without_unknown_state",
+      "passed": true
+    },
+    {
+      "name": "no_browser_runtime_errors",
+      "passed": true
+    }
+  ],
+  "manualReview": {
+    "find-shops": "Returned three eligible shops with the correct area and budget; the request asked for two.",
+    "platform-rules": "Distinguished acceptance, order creation and payment; cited the current synthetic rule.",
+    "coupon-rules": "Correctly stated the free price, threshold, face value and non-stacking restriction.",
+    "order-result": "Confirmed the free voucher had been claimed, without a real payment."
+  },
+  "shopCountRetest": {
+    "runId": "af7925efb9c34fc9a06900e0697b351a",
+    "checkedAt": "2026-11-29T13:02:55.865Z",
+    "jarSha256": "e7c0406341c525cced73ea57bd99d34ff0e9bf238e679f334b6cae56b0545dd7",
+    "allAutomatedChecksPassed": true,
+    "topLevelModelRequests": 4,
+    "newOrdersCreated": 1,
+    "temporaryLoginRemoved": true,
+    "realPayment": false,
+    "isolatedEnvironment": true,
+    "originalSha256": "91fe8d8d43fd275b4270846b0a56619b73b9fa2ec159e3a5145b55e74c35c001",
+    "localOriginalPath": "target/isolated-agent-ab51d77125/journey/result.json",
+    "requestedShops": 2,
+    "returnedShops": 2,
+    "shops": [
+      {
+        "name": "【演示】街角热汤面",
+        "area": "滨江商圈",
+        "avgPriceYuan": 22
+      },
+      {
+        "name": "【演示】巷口家常菜",
+        "area": "运河商圈",
+        "avgPriceYuan": 38
+      }
+    ],
+    "checks": [
+      {
+        "name": "real_model_shop_search",
+        "passed": true
+      },
+      {
+        "name": "comparison_of_live_tool_results",
+        "passed": true
+      },
+      {
+        "name": "rag_answer_has_current_source",
+        "passed": true
+      },
+      {
+        "name": "source_version_resolves",
+        "passed": true
+      },
+      {
+        "name": "real_model_queries_selected_free_coupon",
+        "passed": true
+      },
+      {
+        "name": "preview_does_not_create_an_order",
+        "passed": true
+      },
+      {
+        "name": "free_demo_order_held_in_database",
+        "passed": true
+      },
+      {
+        "name": "only_one_explicit_free_claim_post",
+        "passed": true
+      },
+      {
+        "name": "claim_creates_one_or_reuses_existing_order",
+        "passed": true
+      },
+      {
+        "name": "real_model_order_result_matches_owned_order",
+        "passed": true
+      },
+      {
+        "name": "received_state_has_explicit_tool_meaning",
+        "passed": true
+      },
+      {
+        "name": "answer_confirms_received_without_unknown_state",
+        "passed": true
+      },
+      {
+        "name": "no_browser_runtime_errors",
+        "passed": true
+      }
+    ],
+    "allFourQuestionsAnswered": true
+  }
+}

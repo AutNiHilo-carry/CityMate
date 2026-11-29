@@ -103,8 +103,20 @@ class ReadOnlyAgentServiceTest {
     return (String) agent.query(request).getData().get("status");
   }
 
+  private void reviewShopResult() {
+    Map<String, Object> found = new LinkedHashMap<>();
+    found.put("status", "OK");
+    found.put("data", Collections.singletonMap("name", "运河火锅店"));
+    when(tools.execute(eq("searchShops"), anyMap(), any(), anyLong())).thenReturn(found);
+    when(model.completeBounded(anyString(), anyString(), anyInt()))
+        .thenReturn(
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"witnesses\":["
+                + "{\"sourceType\":\"TOOL\",\"sourceId\":1,\"quote\":\"运河火锅店\"}]}]}");
+  }
+
   @Test
   void toolResultsAreFedBackWithMatchingIdsAndNoReasoning() throws Exception {
+    reviewShopResult();
     when(model.toolTurn(anyList(), anyList(), anyInt()))
         .thenReturn(calls("call_1", "searchShops", "{\"typeId\":1}"))
         .thenAnswer(
@@ -114,13 +126,78 @@ class ReadOnlyAgentServiceTest {
               assertFalse(history.get(2).containsKey("reasoning_content"));
               assertEquals("tool", history.get(3).get("role"));
               assertEquals("call_1", history.get(3).get("tool_call_id"));
-              return end(false, "找到商户，请查看查询时信息", "[]");
+              return end(false, "找到运河火锅店。", "[]");
             });
     Map<String, Object> result = agent.query(request).getData();
     assertEquals("ANSWERED", result.get("status"));
     assertEquals(true, result.get("readOnly"));
     assertEquals(1, ((List<?>) result.get("steps")).size());
     assertFalse(json.writeValueAsString(result).contains("private-thought"));
+    verify(model).completeBounded(anyString(), anyString(), anyInt());
+    verify(tools, never()).sourcesCurrent(anyList(), anyLong());
+  }
+
+  @Test
+  void toolOnlyReviewRejectsTreatingVoucherPriceAsPaidAmount() throws Exception {
+    request.setQuery("这张券我实际付了多少钱？");
+    Map<String, Object> voucher = new LinkedHashMap<>();
+    voucher.put("status", "OK");
+    voucher.put("data", Collections.singletonMap("payCents", 500));
+    when(tools.supports("listShopVouchers")).thenReturn(true);
+    when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong())).thenReturn(voucher);
+    JsonNode callVoucherTool = calls("one", "listShopVouchers", "{\"shopId\":1}");
+    JsonNode incorrectAnswer = end(false, "你已经支付5元。", "[]");
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(callVoucherTool, incorrectAnswer, callVoucherTool, incorrectAnswer);
+    when(model.completeBounded(anyString(), anyString(), anyInt()))
+        .thenAnswer(
+            call -> {
+              JsonNode reviewInput = json.readTree((String) call.getArgument(1));
+              assertTrue(reviewInput.path("sources").isArray());
+              assertEquals(0, reviewInput.path("sources").size());
+              assertEquals(500, reviewInput.at("/observations/0/result/data/payCents").asInt());
+              return "{\"supported\":false}";
+            })
+        .thenThrow(new DeepSeekClient.Failure("MODEL_TIMEOUT"));
+
+    for (String expected : Arrays.asList("INSUFFICIENT_EVIDENCE", "SUPPORT_CHECK_UNAVAILABLE")) {
+      Map<String, Object> result = agent.query(request).getData();
+      assertEquals(expected, result.get("status"));
+      assertFalse(result.get("answer").toString().contains("你已经支付5元"));
+      assertTrue(((List<?>) result.get("observations")).isEmpty());
+    }
+  }
+
+  @Test
+  void mixedSingleSentenceSurvivesReviewWithBothSources() throws Exception {
+    request.setQuery("这张券多少钱，需要提前预约吗？");
+    Map<String, Object> voucher = new LinkedHashMap<>();
+    voucher.put("status", "OK");
+    voucher.put("data", Collections.singletonMap("payCents", 2000));
+    Map<String, Object> source = Collections.singletonMap("text", "需提前一天预约。");
+    Map<String, Object> knowledge = new LinkedHashMap<>();
+    knowledge.put("status", "OK");
+    knowledge.put("data", Collections.singletonMap("evidence", Collections.singletonList(source)));
+    when(tools.supports("listShopVouchers")).thenReturn(true);
+    when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong())).thenReturn(voucher);
+    when(tools.execute(eq("searchKnowledge"), anyMap(), any(), anyLong())).thenReturn(knowledge);
+    String answer = "这张券售价20元，需提前一天预约。";
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(
+            calls("voucher", "listShopVouchers", "{\"shopId\":1}"),
+            calls("rule", "searchKnowledge", "{}"),
+            end(false, answer, "[1]"));
+    when(model.completeBounded(anyString(), anyString(), anyInt()))
+        .thenReturn(
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"witnesses\":["
+                + "{\"sourceType\":\"TOOL\",\"sourceId\":1,\"quote\":\"2000\"},"
+                + "{\"sourceType\":\"KNOWLEDGE\",\"sourceId\":1,\"quote\":\"需提前一天预约。\"}]}]}");
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("ANSWERED", result.get("status"));
+    assertEquals(answer, result.get("answer"));
+    assertEquals(1, ((List<?>) result.get("sources")).size());
+    assertEquals(1, ((List<?>) result.get("observations")).size());
+    verify(tools, times(2)).sourcesCurrent(anyList(), anyLong());
   }
 
   @Test
@@ -203,8 +280,8 @@ class ReadOnlyAgentServiceTest {
     source.put("text", "规则说明");
     when(model.completeBounded(anyString(), anyString(), anyInt()))
         .thenReturn(
-            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,"
-                + "\"sourceType\":\"KNOWLEDGE\",\"sourceId\":1,\"quote\":\"规则说明\"}]}");
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"witnesses\":["
+                + "{\"sourceType\":\"KNOWLEDGE\",\"sourceId\":1,\"quote\":\"规则说明\"}]}]}");
     Map<String, Object> found = new LinkedHashMap<>();
     found.put("status", "OK");
     found.put("data", Collections.singletonMap("evidence", Collections.singletonList(source)));
@@ -285,6 +362,7 @@ class ReadOnlyAgentServiceTest {
 
   @Test
   void invalidVoucherCitationCanBeRepairedOnceWithinTheSameBudget() throws Exception {
+    reviewShopResult();
     when(model.toolTurn(anyList(), anyList(), anyInt()))
         .thenReturn(calls("one", "searchShops", "{}"), end(false, "查询时的商户信息", "[10]"))
         .thenAnswer(
@@ -293,7 +371,7 @@ class ReadOnlyAgentServiceTest {
               Map<String, Object> feedback = messages.get(messages.size() - 1);
               assertEquals("system", feedback.get("role"));
               assertTrue(feedback.get("content").toString().contains("[]"));
-              return end(false, "查询时的商户信息", "[]");
+              return end(false, "找到运河火锅店。", "[]");
             });
     Map<String, Object> data = agent.query(request).getData();
     assertEquals("ANSWERED", data.get("status"));

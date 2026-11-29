@@ -148,9 +148,13 @@ class AgentQueryIntegrationTest {
         json.readTree(
             "{\"finish_reason\":\"stop\",\"message\":{\"content\":"
                 + json.writeValueAsString(
-                    "{\"needsClarification\":false," + "\"answer\":\"已查询当前商户分类\",\"citations\":[]}")
+                    "{\"needsClarification\":false," + "\"answer\":\"商户分类包含美食。\",\"citations\":[]}")
                 + "}}");
     when(model.toolTurn(anyList(), anyList(), anyInt())).thenReturn(call, end);
+    when(model.completeBounded(anyString(), contains("美食"), anyInt()))
+        .thenReturn(
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"witnesses\":["
+                + "{\"sourceType\":\"TOOL\",\"sourceId\":1,\"quote\":\"美食\"}]}]}");
     ResponseEntity<String> response = post(true);
     assertEquals(200, response.getStatusCodeValue());
     JsonNode data = json.readTree(response.getBody()).path("data");
@@ -195,10 +199,10 @@ class AgentQueryIntegrationTest {
     when(model.toolTurn(anyList(), anyList(), anyInt())).thenReturn(call, end);
     when(model.completeBounded(anyString(), contains(quote), anyInt()))
         .thenReturn(
-            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"sourceType\":\"KNOWLEDGE\","
-                + "\"sourceId\":1,\"quote\":"
+            "{\"supported\":true,\"checks\":[{\"sentenceId\":1,\"witnesses\":["
+                + "{\"sourceType\":\"KNOWLEDGE\",\"sourceId\":1,\"quote\":"
                 + json.writeValueAsString(quote)
-                + "}]}");
+                + "}]}]}");
     JsonNode data =
         json.readTree(post(true, "{\"query\":\"极光受理凭证SUCCESS表示已付款吗\"}").getBody())
             .path("data");

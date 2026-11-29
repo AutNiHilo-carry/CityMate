@@ -43,7 +43,7 @@ python scripts/run-ci.py
 python scripts/verify-favorite-database.py
 ```
 
-模型质量检查会调用已配置的付费模型，每轮最多 8 个合成样本，连续两条 UNVERIFIED 则停止；凭据来自本机 `.env`，不应提交该文件：
+模型质量检查会调用已配置的付费模型，连续两条 UNVERIFIED 则停止。凭据来自本机 `.env`。本报告对应的旧评测每轮最多 8 个合成样本，当前脚本增加了 1 个单句多证据样本。[2026-11-29 逐题复测结果](evidence/agent-support-live-2026-11-29.json)
 
 ```text
 python scripts/verify-answer-support-live.py

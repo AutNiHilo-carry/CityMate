@@ -40,6 +40,8 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
           + "不要向用户输出SUCCESS、REVIEW、落库、履约或RAG等内部术语；"
           + "用‘订单已生成，付款状态需查看订单’、‘结果还在核对’等通俗说法解释。"
           + "推荐理由只能来自工具结果，不编造距离、环境、空位或适合聚会等属性。"
+          + "用户指定找几家或对比几家时，按该数量填写searchShops的size（单次最多20家）。"
+          + "最终回答仅列出指定数量的店铺；符合条件的店铺不足时只列实际查到的店铺，并说明不足。"
           + "需要澄清时一次先问最关键的一项缺失条件，不假装已获得定位。"
           + "最终只输出JSON：{\"needsClarification\":false,\"answer\":\"简短回答\",\"citations\":[1]}。"
           + "需要补充条件则needsClarification=true。citations只能使用searchKnowledge.evidence中的citation编号。"
@@ -292,13 +294,13 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
       }
       sources.add(evidence.get(id.intValue() - 1));
     }
-    if (!clarify && !evidence.isEmpty() && sources.isEmpty()) {
+    if (!clarify && !evidence.isEmpty() && sources.isEmpty() && observations.isEmpty()) {
       return stopped("INVALID_MODEL_RESPONSE", trace);
     }
     if (!evidence.isEmpty() && !tools.sourcesCurrent(evidence, remaining(deadline))) {
       return stopped("STALE_EVIDENCE", trace);
     }
-    if (!sources.isEmpty()) {
+    if (!sources.isEmpty() || !observations.isEmpty()) {
       EvidenceSupportChecker.Verdict verdict =
           support.check(
               question, answer.path("answer").asText(), sources, observations, remaining(deadline));
@@ -308,7 +310,7 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
       if (verdict == EvidenceSupportChecker.Verdict.UNVERIFIED) {
         return stopped("SUPPORT_CHECK_UNAVAILABLE", "ANSWER_SUPPORT_UNVERIFIED", trace);
       }
-      if (!tools.sourcesCurrent(evidence, remaining(deadline))) {
+      if (!evidence.isEmpty() && !tools.sourcesCurrent(evidence, remaining(deadline))) {
         return stopped("STALE_EVIDENCE", trace);
       }
     }

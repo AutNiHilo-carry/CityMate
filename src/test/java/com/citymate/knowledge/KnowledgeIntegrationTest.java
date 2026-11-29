@@ -75,7 +75,11 @@ class KnowledgeIntegrationTest {
     List<Map<String, Object>> found = evidence(search("星光专享停车凭证", 1L, null));
     assertTrue(found.stream().anyMatch(row -> one.getSourceKey().equals(row.get("sourceKey"))));
     assertFalse(found.stream().anyMatch(row -> two.getSourceKey().equals(row.get("sourceKey"))));
-    assertTrue(evidence(search("星光专享停车凭证", null, null)).isEmpty());
+    KnowledgePublishRequest faq = document("-faq", "PLATFORM_FAQ", null, "星光专享停车凭证使用说明");
+    assertTrue(knowledge.publish(faq).getSuccess());
+    List<Map<String, Object>> platform = evidence(search("星光专享停车凭证", null, null));
+    assertTrue(platform.stream().anyMatch(row -> faq.getSourceKey().equals(row.get("sourceKey"))));
+    assertTrue(platform.stream().allMatch(row -> "PLATFORM_FAQ".equals(row.get("kind"))));
   }
 
   @Test
@@ -102,7 +106,10 @@ class KnowledgeIntegrationTest {
     assertTrue(knowledge.withdraw(request.getSourceKey(), 2).getSuccess());
     request.setExpectedVersion(2);
     assertFalse(knowledge.publish(request).getSuccess(), "撤回后的旧发布请求不能重新激活来源");
-    assertTrue(evidence(search("极光进度", null, null)).isEmpty());
+    assertFalse(
+        evidence(search("极光进度", null, null)).stream()
+            .anyMatch(row -> request.getSourceKey().equals(row.get("sourceKey"))));
+    assertFalse(knowledge.source(request.getSourceKey(), 2).getSuccess());
     KnowledgePublishRequest expired = document("-expired", "PLATFORM_FAQ", null, "暮光规则已经过期");
     expired.setValidFrom(LocalDateTime.now().minusHours(2));
     expired.setValidUntil(LocalDateTime.now().minusHours(1));

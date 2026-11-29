@@ -95,58 +95,46 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
   protected void createVoucherOrder(VoucherOrder voucherOrder) {
     Long userId = voucherOrder.getUserId();
     Long voucherId = voucherOrder.getVoucherId();
-    RLock lock = redissonClient.getLock("lock:order:" + userId);
-    if (!lock.tryLock()) {
-      throw new IllegalStateException("订单锁忙，保留消息重试");
-    }
-    try {
-      transactionTemplate.execute(
-          status -> {
-            if (coordinator != null && !coordinator.lockReservationForFulfillment(voucherOrder)) {
-              return null;
-            }
-            VoucherOrder existing = getById(voucherOrder.getId());
-            if (existing != null) {
-              if (!userId.equals(existing.getUserId())
-                  || !voucherId.equals(existing.getVoucherId())) {
-                throw new IllegalStateException("订单号冲突");
-              }
-              if (coordinator != null) {
-                coordinator.markReservationSuccessful(voucherOrder.getId());
-              }
-              return null;
-            }
-            if (query().eq("user_id", userId).eq("voucher_id", voucherId).count() > 0) {
-              throw new IllegalStateException("资格对应的订单号不一致，保留消息核对");
-            }
-            boolean deducted =
-                seckillVoucherService
-                    .update()
-                    .setSql("stock = stock - 1")
-                    .eq("voucher_id", voucherId)
-                    .gt("stock", 0)
-                    .update();
-            if (!deducted) {
-              throw new IllegalStateException("库存不足，保留消息核对");
-            }
-            Voucher voucher = voucherService.getById(voucherId);
-            if (voucher == null) {
-              throw new IllegalStateException("商品不存在，保留消息核对");
-            }
-            snapshot(voucherOrder, voucher);
-            voucherOrder.setStatus(initialOrderStatus(voucher));
-            if (!save(voucherOrder)) {
-              throw new IllegalStateException("订单写入失败，回滚库存");
-            }
-            if (coordinator != null) {
-              coordinator.markReservationSuccessful(voucherOrder.getId());
-            }
-            lifecycle.registerOrderCreatedEventAndDeadline(voucherOrder.getId());
+    transactionTemplate.execute(
+        status -> {
+          if (!coordinator.lockReservationForFulfillment(voucherOrder)) {
             return null;
-          });
-    } finally {
-      lock.unlock();
-    }
+          }
+          VoucherOrder existing = getById(voucherOrder.getId());
+          if (existing != null) {
+            if (!userId.equals(existing.getUserId())
+                || !voucherId.equals(existing.getVoucherId())) {
+              throw new IllegalStateException("订单号冲突");
+            }
+            coordinator.markReservationSuccessful(voucherOrder.getId());
+            return null;
+          }
+          if (query().eq("user_id", userId).eq("voucher_id", voucherId).count() > 0) {
+            throw new IllegalStateException("资格对应的订单号不一致，保留消息核对");
+          }
+          boolean deducted =
+              seckillVoucherService
+                  .update()
+                  .setSql("stock = stock - 1")
+                  .eq("voucher_id", voucherId)
+                  .gt("stock", 0)
+                  .update();
+          if (!deducted) {
+            throw new IllegalStateException("库存不足，保留消息核对");
+          }
+          Voucher voucher = voucherService.getById(voucherId);
+          if (voucher == null) {
+            throw new IllegalStateException("商品不存在，保留消息核对");
+          }
+          snapshot(voucherOrder, voucher);
+          voucherOrder.setStatus(initialOrderStatus(voucher));
+          if (!save(voucherOrder)) {
+            throw new IllegalStateException("订单写入失败，回滚库存");
+          }
+          coordinator.markReservationSuccessful(voucherOrder.getId());
+          lifecycle.registerOrderCreatedEventAndDeadline(voucherOrder.getId());
+          return null;
+        });
   }
 
   @Autowired(required = false)

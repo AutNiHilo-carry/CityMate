@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.citymate.IntegrationEvidence;
 import com.citymate.dto.Result;
 import com.citymate.dto.UserDTO;
+import com.citymate.entity.VoucherOrder;
 import com.citymate.mapper.BusinessOutboxMapper;
 import com.citymate.messaging.BusinessEvent;
 import com.citymate.messaging.DeliveryRetryPolicy;
@@ -34,6 +35,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.connection.stream.Consumer;
+import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -112,6 +118,94 @@ class SeckillCompensationIntegrationTest {
     jdbc.execute("DROP TRIGGER IF EXISTS phase4_reject_event");
     jdbc.execute("DROP TRIGGER IF EXISTS phase4_reject_inbox");
     UserHolder.removeUser();
+  }
+
+  @Test
+  void staleReservationWaitsForUnreadAndPendingEntriesThenMovesToReviewWithoutReleasingStock() {
+    redis
+        .opsForStream()
+        .createGroup(SeckillServiceImpl.STREAM, ReadOffset.from("0"), SeckillServiceImpl.GROUP);
+    makeReservationProcessing(true);
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+
+    List<MapRecord<String, Object, Object>> records =
+        redis
+            .opsForStream()
+            .read(
+                Consumer.from(SeckillServiceImpl.GROUP, "inspection-fixture"),
+                StreamReadOptions.empty().count(1),
+                StreamOffset.create(SeckillServiceImpl.STREAM, ReadOffset.lastConsumed()));
+    assertEquals(1, records.size());
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+
+    redis
+        .opsForStream()
+        .acknowledge(SeckillServiceImpl.STREAM, SeckillServiceImpl.GROUP, records.get(0).getId());
+    coordinator.inspectStaleReservations();
+    assertEquals("REVIEW", coordinator.queryReservationState(orderId));
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(
+        String.valueOf(orderId),
+        redis.opsForHash().get("seckill:requests:" + SKU, String.valueOf(USER)));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_business_outbox WHERE aggregate_id=?",
+            Integer.class,
+            orderId));
+  }
+
+  @Test
+  void inspectionLeavesFreshReservationsAndDurableDeliveryAlone() {
+    redis.delete(SeckillServiceImpl.STREAM);
+    makeReservationProcessing(false);
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+
+    makeReservationProcessing(true);
+    outbox.insertSeckillRetry(orderId);
+    outbox.insertSeckillFulfillment(orderId, USER, "seckill:" + orderId);
+    jdbc.update(
+        "UPDATE tb_business_outbox SET state='SENT' "
+            + "WHERE aggregate_id=? AND kind='SECKILL_FULFILL'",
+        orderId);
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+
+    jdbc.update("UPDATE tb_business_outbox SET state='REVIEW' WHERE aggregate_id=?", orderId);
+    coordinator.inspectStaleReservations();
+    assertEquals("REVIEW", coordinator.queryReservationState(orderId));
+  }
+
+  @Test
+  void inspectionRepairsReservationFromAnExistingOrderWithoutDeductingAgain() {
+    redis.delete(SeckillServiceImpl.STREAM);
+    makeReservationProcessing(false);
+    orders.persistSeckill(new VoucherOrder().setId(orderId).setVoucherId(SKU).setUserId(USER));
+    assertEquals("SUCCESS", coordinator.queryReservationState(orderId));
+    makeReservationProcessing(true);
+
+    coordinator.inspectStaleReservations();
+    coordinator.inspectStaleReservations();
+    assertEquals("SUCCESS", coordinator.queryReservationState(orderId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?", Integer.class, SKU));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_voucher_order WHERE id=?", Integer.class, orderId));
+  }
+
+  private void makeReservationProcessing(boolean stale) {
+    jdbc.update(
+        "UPDATE tb_seckill_reservation SET state='PROCESSING', "
+            + "updated_at=TIMESTAMPADD(MINUTE,?,NOW(3)) WHERE order_id=?",
+        stale ? -60 : 0,
+        orderId);
   }
 
   private long eventId() {

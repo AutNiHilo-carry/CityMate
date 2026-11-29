@@ -12,7 +12,7 @@ import com.citymate.entity.VoucherOrder;
  */
 public interface IVoucherOrderService extends IService<VoucherOrder> {
 
-  /** 条件扣库存与保存订单在同一事务内完成；用户锁覆盖事务提交。 */
+  /** 在同一事务中锁定预约、条件扣减库存并保存订单。 */
   void persistSeckill(VoucherOrder order);
 
   Result seckillVoucher(Long voucherId);

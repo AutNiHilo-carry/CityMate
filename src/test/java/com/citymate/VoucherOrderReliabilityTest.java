@@ -9,7 +9,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -24,6 +23,7 @@ import com.citymate.entity.SeckillVoucher;
 import com.citymate.entity.Voucher;
 import com.citymate.entity.VoucherOrder;
 import com.citymate.mapper.VoucherOrderMapper;
+import com.citymate.service.ISeckillService;
 import com.citymate.service.ISeckillVoucherService;
 import com.citymate.service.IVoucherService;
 import com.citymate.service.impl.VoucherOrderServiceImpl;
@@ -130,10 +130,8 @@ class VoucherOrderReliabilityTest {
   @SuppressWarnings("unchecked")
   void persistenceFailureRollsBackAndDuplicateDeliveryDoesNotDeductAgain() {
     Service service = new Service();
-    RLock lock = mock(RLock.class);
-    when(lock.tryLock()).thenReturn(true);
-    RedissonClient redis = mock(RedissonClient.class);
-    when(redis.getLock(anyString())).thenReturn(lock);
+    ISeckillService coordinator = mock(ISeckillService.class);
+    when(coordinator.lockReservationForFulfillment(any())).thenReturn(true);
     ISeckillVoucherService stock = mock(ISeckillVoucherService.class);
     UpdateChainWrapper<SeckillVoucher> update = mock(UpdateChainWrapper.class, RETURNS_SELF);
     when(stock.update()).thenReturn(update);
@@ -143,7 +141,7 @@ class VoucherOrderReliabilityTest {
     PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     TransactionStatus status = mock(TransactionStatus.class);
     when(manager.getTransaction(any())).thenReturn(status);
-    ReflectionTestUtils.setField(service, "redissonClient", redis);
+    ReflectionTestUtils.setField(service, "coordinator", coordinator);
     ReflectionTestUtils.setField(service, "seckillVoucherService", stock);
     ReflectionTestUtils.setField(service, "voucherService", vouchers);
     ReflectionTestUtils.setField(service, "transactionTemplate", new TransactionTemplate(manager));
@@ -151,7 +149,6 @@ class VoucherOrderReliabilityTest {
     service.saveResult = false;
     assertThrows(IllegalStateException.class, () -> service.consume(order));
     verify(manager).rollback(status);
-    verify(lock).unlock();
     reset(stock, manager);
     when(manager.getTransaction(any())).thenReturn(status);
     service.existing = order;
@@ -161,16 +158,21 @@ class VoucherOrderReliabilityTest {
   }
 
   @Test
-  void lockContentionFailsConsumptionInsteadOfAcknowledgingSuccess() {
+  void terminalReservationSkipsStockAndRedisLocks() {
     Service service = new Service();
-    RLock lock = mock(RLock.class);
     RedissonClient redis = mock(RedissonClient.class);
-    when(redis.getLock(anyString())).thenReturn(lock);
+    ISeckillService coordinator = mock(ISeckillService.class);
+    ISeckillVoucherService stock = mock(ISeckillVoucherService.class);
+    RecordingTransactions manager = new RecordingTransactions();
     ReflectionTestUtils.setField(service, "redissonClient", redis);
-    assertThrows(
-        IllegalStateException.class,
-        () -> service.consume(new VoucherOrder().setId(88L).setUserId(7L).setVoucherId(9L)));
-    verify(lock, never()).unlock();
+    ReflectionTestUtils.setField(service, "coordinator", coordinator);
+    ReflectionTestUtils.setField(service, "seckillVoucherService", stock);
+    ReflectionTestUtils.setField(service, "transactionTemplate", new TransactionTemplate(manager));
+    VoucherOrder order = new VoucherOrder().setId(88L).setUserId(7L).setVoucherId(9L);
+    service.consume(order);
+    verify(coordinator).lockReservationForFulfillment(order);
+    verifyNoInteractions(redis, stock);
+    assertEquals(1, manager.commits);
   }
 
   @Test

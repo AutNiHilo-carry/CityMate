@@ -60,7 +60,7 @@
 
 ## 2. Lua 在入口做什么
 
-源码：[seckill.lua](../src/main/resources/seckill.lua)、[VoucherOrderServiceImpl](../src/main/java/com/hmdp/service/impl/VoucherOrderServiceImpl.java)。
+源码：[seckill.lua](../src/main/resources/seckill.lua)、[VoucherOrderServiceImpl](../src/main/java/com/citymate/service/impl/VoucherOrderServiceImpl.java)。
 
 脚本显式接收库存、买家、Stream、活动元信息、用户订单映射与请求状态这些 Key。它先检查 Key 类型、活动状态与起止时间，使用 Redis TIME 判断入口时间；再检查重复资格和剩余库存；允许时一次执行：减 Redis 库存、登记买家、关联用户与订单、保存 PROCESSING 请求状态、写入 Stream。
 
@@ -78,7 +78,7 @@ Lua 将入口的多步 Redis 命令串行执行，避免其他请求插入检查
 
 请求状态 Hash 设置约 7 天过期。持久预约登记后，以数据库事实为准；Redis 状态只是用户查询的临时投影。
 
-**脚本如何加载**：应用通过 [RedisScripts](../src/main/java/com/hmdp/reliability/RedisScripts.java) 在脚本实例初始化时读取 UTF-8 正文、拒绝缺失或空白资源并预先计算 SHA；核心 Bean 的脚本在启动阶段完成初始化。请求使用内存快照，修改 Lua 后需要重新部署。执行仍交给 Spring Data Redis：Redis 未缓存 SHA 时回退执行正文。`SCRIPT FLUSH` 清除的是服务端脚本缓存，不是限流计数或库存，不能因此重新发放资格。
+**脚本如何加载**：应用通过 [RedisScripts](../src/main/java/com/citymate/reliability/RedisScripts.java) 在脚本实例初始化时读取 UTF-8 正文、拒绝缺失或空白资源并预先计算 SHA；核心 Bean 的脚本在启动阶段完成初始化。请求使用内存快照，修改 Lua 后需要重新部署。执行仍交给 Spring Data Redis：Redis 未缓存 SHA 时回退执行正文。`SCRIPT FLUSH` 清除的是服务端脚本缓存，不是限流计数或库存，不能因此重新发放资格。
 
 
 <a id="section-03"></a>
@@ -97,7 +97,7 @@ AOF 当前配置 `appendfsync always`，是本地提高入口持久性的选择�
 
 读到但未确认的消息在组的 pending 列表中。假设旧消费者突然退出，新消费者需要处理旧 pending，而不只是不断读取新消息。
 
-[SeckillServiceImpl](../src/main/java/com/hmdp/service/impl/SeckillServiceImpl.java) 会扫描并接管空闲达到约 30 秒的消息；扫描游标轮转，避免坏消息一直卡住前面。接管不代表旧消费者一定停止，因此后续处理仍必须幂等。
+[SeckillServiceImpl](../src/main/java/com/citymate/service/impl/SeckillServiceImpl.java) 会扫描并接管空闲达到约 30 秒的消息；扫描游标轮转，避免坏消息一直卡住前面。接管不代表旧消费者一定停止，因此后续处理仍必须幂等。
 
 关键时机：启用 MQ 交接时，先确认预约身份，再把 `SECKILL_FULFILL` Outbox 写入 MySQL，提交后才 ACK Stream。即使 ACK 后 Java 重启，Outbox 已经接过持久任务；MQ 暂时不可用也可以后续继续投递。
 
@@ -221,7 +221,7 @@ WHERE voucher_id = ? AND stock > 0;
 
 A 卡住，锁过期，B 获取同名锁；A 恢复执行 DEL，若没有身份就删掉 B 的锁。owner 应标识持有者，且比较与删除必须原子，否则比较后锁换人仍有误删窗口。
 
-以下为 [SimpleRedisLock.java](../src/main/java/com/hmdp/utils/SimpleRedisLock.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [SimpleRedisLock.java](../src/main/java/com/citymate/utils/SimpleRedisLock.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 public boolean tryLock(long timeoutSec) {
@@ -236,7 +236,7 @@ public boolean tryLock(long timeoutSec) {
 }
 ```
 
-以下为 [SimpleRedisLock.java](../src/main/java/com/hmdp/utils/SimpleRedisLock.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [SimpleRedisLock.java](../src/main/java/com/citymate/utils/SimpleRedisLock.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 public void unlock() {
@@ -249,7 +249,7 @@ public void unlock() {
 ```
 
 
-这是保留的课程锁实现，用进程 UUID 前缀加线程 ID 标识 owner，并调用 unlock.lua。当前普通/秒杀履约使用 Redisson，缓存重建使用 UUID owner + Lua；不是所有入口都直接使用这个 SimpleRedisLock。
+这是保留的课程锁实现，用进程 UUID 前缀加线程 ID 标识 owner，并调用 unlock.lua。当前普通券下单使用 Redisson，秒杀履约使用数据库预约行锁，缓存重建使用 UUID owner + Lua；不是所有入口都直接使用这个 SimpleRedisLock。
 
 <a id="section-11-03"></a>
 
@@ -344,7 +344,7 @@ XPENDING tutorial:orders tutorial-g
 
 ### 当前消费者循环怎样同时处理新消息和旧责任
 
-以下为 [SeckillServiceImpl.java](../src/main/java/com/hmdp/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [SeckillServiceImpl.java](../src/main/java/com/citymate/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 private void consumeOrderStreamMessages() {
@@ -381,7 +381,7 @@ private void consumeOrderStreamMessages() {
 }
 ```
 
-以下为 [SeckillServiceImpl.java](../src/main/java/com/hmdp/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [SeckillServiceImpl.java](../src/main/java/com/citymate/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 private void reclaimPending() {
@@ -419,7 +419,7 @@ private void reclaimPending() {
 
 ## 14. 持久交接的崩溃窗口逐个分析
 
-以下为 [SeckillServiceImpl.java](../src/main/java/com/hmdp/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [SeckillServiceImpl.java](../src/main/java/com/citymate/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 /**
@@ -439,7 +439,7 @@ private void registerAndValidateReservation(VoucherOrder order) {
 }
 ```
 
-以下为 [SeckillServiceImpl.java](../src/main/java/com/hmdp/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [SeckillServiceImpl.java](../src/main/java/com/citymate/service/impl/SeckillServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 /**
@@ -477,63 +477,52 @@ private void enqueueFulfillmentTask(VoucherOrder order) {
 
 ## 15. 数据库履约与精确补偿代码导读
 
-以下为 [VoucherOrderServiceImpl.java](../src/main/java/com/hmdp/service/impl/VoucherOrderServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
+以下为 [VoucherOrderServiceImpl.java](../src/main/java/com/citymate/service/impl/VoucherOrderServiceImpl.java) 的相关源码片段。为便于阅读只展示当前部分，依赖与 import 请查看原文件；无需把片段另建类复制运行。
 
 ```java
 protected void createVoucherOrder(VoucherOrder voucherOrder) {
   Long userId = voucherOrder.getUserId();
   Long voucherId = voucherOrder.getVoucherId();
-  RLock lock = redissonClient.getLock("lock:order:" + userId);
-  if (!lock.tryLock()) {
-    throw new IllegalStateException("订单锁忙，保留消息重试");
-  }
-  try {
-    transactionTemplate.execute(
-        status -> {
-          if (coordinator != null && !coordinator.lockReservationForFulfillment(voucherOrder)) {
-            return null;
-          }
-          VoucherOrder existing = getById(voucherOrder.getId());
-          if (existing != null) {
-            if (!userId.equals(existing.getUserId())
-                || !voucherId.equals(existing.getVoucherId())) {
-              throw new IllegalStateException("订单号冲突");
-            }
-            if (coordinator != null) {
-              coordinator.markReservationSuccessful(voucherOrder.getId());
-            }
-            return null;
-          }
-          if (query().eq("user_id", userId).eq("voucher_id", voucherId).count() > 0) {
-            throw new IllegalStateException("资格对应的订单号不一致，保留消息核对");
-          }
-          boolean deducted =
-              seckillVoucherService
-                  .update()
-                  .setSql("stock = stock - 1")
-                  .eq("voucher_id", voucherId)
-                  .gt("stock", 0)
-                  .update();
-          if (!deducted) {
-            throw new IllegalStateException("库存不足，保留消息核对");
-          }
-          Voucher voucher = voucherService.getById(voucherId);
-          if (voucher == null) {
-            throw new IllegalStateException("商品不存在，保留消息核对");
-          }
-          snapshot(voucherOrder, voucher);
-          voucherOrder.setStatus(initialOrderStatus(voucher));
-          if (!save(voucherOrder)) {
-            throw new IllegalStateException("订单写入失败，回滚库存");
-          }
-          if (coordinator != null) {
-            coordinator.markReservationSuccessful(voucherOrder.getId());
-          }
+  transactionTemplate.execute(
+      status -> {
+        if (!coordinator.lockReservationForFulfillment(voucherOrder)) {
           return null;
-        });
-  } finally {
-    lock.unlock();
-  }
+        }
+        VoucherOrder existing = getById(voucherOrder.getId());
+        if (existing != null) {
+          if (!userId.equals(existing.getUserId())
+              || !voucherId.equals(existing.getVoucherId())) {
+            throw new IllegalStateException("订单号冲突");
+          }
+          coordinator.markReservationSuccessful(voucherOrder.getId());
+          return null;
+        }
+        if (query().eq("user_id", userId).eq("voucher_id", voucherId).count() > 0) {
+          throw new IllegalStateException("资格对应的订单号不一致，保留消息核对");
+        }
+        boolean deducted =
+            seckillVoucherService
+                .update()
+                .setSql("stock = stock - 1")
+                .eq("voucher_id", voucherId)
+                .gt("stock", 0)
+                .update();
+        if (!deducted) {
+          throw new IllegalStateException("库存不足，保留消息核对");
+        }
+        Voucher voucher = voucherService.getById(voucherId);
+        if (voucher == null) {
+          throw new IllegalStateException("商品不存在，保留消息核对");
+        }
+        snapshot(voucherOrder, voucher);
+        voucherOrder.setStatus(initialOrderStatus(voucher));
+        if (!save(voucherOrder)) {
+          throw new IllegalStateException("订单写入失败，回滚库存");
+        }
+        coordinator.markReservationSuccessful(voucherOrder.getId());
+        lifecycle.registerOrderCreatedEventAndDeadline(voucherOrder.getId());
+        return null;
+      });
 }
 
 private static int initialOrderStatus(Voucher voucher) {
@@ -543,7 +532,7 @@ private static int initialOrderStatus(Voucher voucher) {
 ```
 
 
-履约先锁用户，再在事务中锁预约，只有 PROCESSING 可继续。已存在同 orderId 的订单要核对用户与券；同用户同券却是不同订单 ID 时，进入核对错误而不是直接冒充成功。
+秒杀履约在数据库事务内按订单号锁定预约，核对用户和券的身份后，只有 PROCESSING 可继续。同一用户的不同活动使用不同预约行。已存在同 orderId 的订单要核对用户与券；同用户同券却是不同订单 ID 时，进入核对错误而不是直接冒充成功。
 
 条件扣库存、快照、订单保存与预约 SUCCESS 在数据库事务内。订单写失败会抛异常回滚数据库库存；Redis 预占不会被这个数据库回滚自动撤销，所以错误留在可重试/复核链路。
 

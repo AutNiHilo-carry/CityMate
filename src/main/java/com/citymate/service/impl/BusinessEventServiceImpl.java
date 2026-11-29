@@ -141,18 +141,24 @@ public class BusinessEventServiceImpl implements IBusinessEventService {
                   } catch (RuntimeException invalid) {
                     valid = false;
                   }
-                  if (valid && (OutboxState.DONE.matches(task.getState())
-                      || OutboxState.REVIEW.matches(task.getState()))) {
-                    return true;
-                  }
                   if (valid) {
-                    businessOutboxMapper.recordConsumeFailure(
-                        FailureMessages.summarize(failure), event.getEventId());
+                    if (OutboxState.DONE.matches(task.getState())
+                        || OutboxState.REVIEW.matches(task.getState())) {
+                      return true;
+                    }
+                    if (businessOutboxMapper.recordConsumeFailure(
+                            FailureMessages.summarize(failure), event.getEventId())
+                        != 1) {
+                      throw new IllegalStateException("无法登记 Outbox 消费失败");
+                    }
+                    // The locked Outbox row counts failures across broker message IDs.
+                    int attempts = task.getConsumeAttempts() + 1;
+                    if (attempts < DeliveryRetryPolicy.MAX_CONSUME_ATTEMPTS
+                        && deliveries < DeliveryRetryPolicy.MAX_CONSUME_ATTEMPTS) {
+                      return false;
+                    }
                   }
                 }
-              }
-              if (valid && deliveries < DeliveryRetryPolicy.MAX_CONSUME_ATTEMPTS) {
-                return false;
               }
               String key = valid ? "outbox:" + event.getEventId() : "broker:" + brokerId;
               messageMapper.insertFailure(

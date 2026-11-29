@@ -18,6 +18,7 @@ import com.citymate.dto.UserDTO;
 import com.citymate.entity.BusinessOutboxTask;
 import com.citymate.mapper.BusinessOutboxMapper;
 import com.citymate.reliability.OrderMaintenance;
+import com.citymate.service.IOperationsService;
 import com.citymate.service.impl.BusinessEventServiceImpl;
 import com.citymate.service.impl.BusinessOutboxServiceImpl;
 import com.citymate.service.impl.OrderLifecycleServiceImpl;
@@ -57,6 +58,7 @@ class MessagingIntegrationTest {
   @Autowired BusinessEventServiceImpl consumer;
   @Autowired OrderLifecycleServiceImpl lifecycle;
   @Autowired OrderMaintenance maintenance;
+  @Autowired IOperationsService operations;
   @Autowired VoucherOrderServiceImpl orders;
   @MockBean EventPublisher publisher;
   private static final long SKU = 915001;
@@ -349,40 +351,82 @@ class MessagingIntegrationTest {
   }
 
   @Test
-  void persistentFailureIsQuarantinedAndManualRetryPreservesIdentity() {
+  void repeatedPublishingSharesFailureBudgetAndManualRetryPreservesIdentity() {
     long id = append("ORDER_CREATED", 104);
     BusinessEvent message = event(id);
-    for (int attempt = 1; attempt <= 5; attempt++) {
+    int limit = DeliveryRetryPolicy.MAX_CONSUME_ATTEMPTS;
+    for (int attempt = 1; attempt <= limit; attempt++) {
       assertEquals(
-          attempt == 5,
+          attempt == limit,
           consumer.recordConsumptionFailure(
               message,
               "orders",
-              "failure-1",
+              "republished-" + attempt,
               "{}",
               new IllegalStateException("storage unavailable"),
-              attempt));
+              1));
+      assertEquals(attempt, businessOutboxMapper.selectEventById(id).getConsumeAttempts());
     }
     assertEquals("REVIEW", state(id));
+    assertEquals(
+        "republished-" + limit,
+        jdbc.queryForObject(
+            "SELECT broker_message_id FROM tb_message_failure WHERE event_id=?", String.class, id));
     assertThrows(IllegalStateException.class, () -> consumer.consume(message, "orders"));
     assertTrue(
         consumer.recordConsumptionFailure(
             message, "orders", "late-delivery", "{}", new IllegalStateException("late error"), 1));
     assertEquals(
-        5,
+        limit,
         jdbc.queryForObject(
             "SELECT consume_attempts FROM tb_business_outbox WHERE id=?", Integer.class, id));
     assertTrue(
         jdbc.queryForObject(
                 "SELECT last_error FROM tb_business_outbox WHERE id=?", String.class, id)
             .contains("storage unavailable"));
-    jdbc.update(
-        "UPDATE tb_business_outbox SET "
-            + "state='PENDING',attempts=0,consume_attempts=0,next_attempt_at=NOW() "
-            + "WHERE id=?",
-        id);
+    assertTrue(operations.retryBusinessEvent(id).getSuccess());
+    assertEquals(0, businessOutboxMapper.selectEventById(id).getConsumeAttempts());
     relay.relayOutboxBatch();
     assertEquals("DONE", state(id));
+  }
+
+  @Test
+  void concurrentBrokerCopiesOnlyConsumeOneSharedFailureBudget() throws Exception {
+    long id = append("ORDER_CREATED", 108);
+    BusinessEvent message = event(id);
+    int limit = DeliveryRetryPolicy.MAX_CONSUME_ATTEMPTS;
+    ExecutorService pool = Executors.newFixedThreadPool(limit + 2);
+    try {
+      List<Future<Boolean>> results = new ArrayList<>();
+      for (int i = 0; i < limit + 2; i++) {
+        String brokerId = "concurrent-" + i;
+        results.add(
+            pool.submit(
+                () ->
+                    consumer.recordConsumptionFailure(
+                        message,
+                        "orders",
+                        brokerId,
+                        "{}",
+                        new IllegalStateException("projection failed"),
+                        1)));
+      }
+      int retries = 0;
+      for (Future<Boolean> result : results) {
+        if (!result.get(15, TimeUnit.SECONDS)) {
+          retries++;
+        }
+      }
+      assertEquals(limit - 1, retries);
+      assertEquals("REVIEW", state(id));
+      assertEquals(limit, businessOutboxMapper.selectEventById(id).getConsumeAttempts());
+      assertEquals(
+          1L,
+          jdbc.queryForObject(
+              "SELECT COUNT(*) FROM tb_message_failure WHERE event_id=?", Long.class, id));
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

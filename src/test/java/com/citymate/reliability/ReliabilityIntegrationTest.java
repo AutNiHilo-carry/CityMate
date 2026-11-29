@@ -55,6 +55,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
@@ -403,6 +404,56 @@ class ReliabilityIntegrationTest {
     assertEquals(
         "SUCCESS", coordinator.queryReservationState(((Number) accepted.getData()).longValue()));
     assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+  }
+
+  @Test
+  void sameUserCanFulfillTwoActivitiesWhileDuplicateDeliveryStillDeductsOnce() throws Exception {
+    long buyerId = 21003;
+    user(buyerId);
+    assertTrue(orders.seckillVoucher(SKU).getSuccess());
+    assertTrue(orders.seckillVoucher(OTHER).getSuccess());
+    List<MapRecord<String, Object, Object>> records = read();
+    assertEquals(2, records.size());
+    ExecutorService workers = Executors.newFixedThreadPool(3);
+    CountDownLatch start = new CountDownLatch(1);
+    RLock previousUserLock = redisson.getLock("lock:order:" + buyerId);
+    assertTrue(previousUserLock.tryLock());
+    try {
+      List<Future<?>> results = new ArrayList<>();
+      for (MapRecord<String, Object, Object> record :
+          Arrays.asList(records.get(0), records.get(1), records.get(0))) {
+        results.add(
+            workers.submit(
+                () -> {
+                  start.await();
+                  handle(record);
+                  return null;
+                }));
+      }
+      start.countDown();
+      for (Future<?> result : results) {
+        result.get(10, TimeUnit.SECONDS);
+      }
+    } finally {
+      previousUserLock.unlock();
+      workers.shutdownNow();
+    }
+    assertEquals(
+        2,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_voucher_order WHERE user_id=? AND voucher_id IN (?,?)",
+            Integer.class, buyerId, SKU, OTHER));
+    assertEquals(
+        2,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_seckill_reservation "
+                + "WHERE user_id=? AND voucher_id IN (?,?) AND state='SUCCESS' AND attempts=0",
+            Integer.class, buyerId, SKU, OTHER));
+    assertEquals(
+        2,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_seckill_voucher WHERE voucher_id IN (?,?) AND stock=0",
+            Integer.class, SKU, OTHER));
   }
 
   @Test

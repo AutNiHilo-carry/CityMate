@@ -1,9 +1,13 @@
 package com.citymate.messaging;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 
 import com.citymate.dto.UserDTO;
 import com.citymate.mapper.BusinessOutboxMapper;
@@ -12,6 +16,8 @@ import com.citymate.service.impl.OutboxRelayServiceImpl;
 import com.citymate.service.impl.SeckillServiceImpl;
 import com.citymate.service.impl.VoucherOrderServiceImpl;
 import com.citymate.utils.UserHolder;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -20,11 +26,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
+import org.springframework.data.redis.core.StreamOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -49,6 +59,7 @@ class RocketMqIntegrationTest {
   @Autowired VoucherOrderServiceImpl orders;
   @Autowired SeckillServiceImpl coordinator;
   @Autowired StringRedisTemplate redis;
+  @Autowired MeterRegistry metrics;
   private static final long SKU = 916001;
   private static final long USER = 916002;
 
@@ -287,7 +298,7 @@ class RocketMqIntegrationTest {
   }
 
   @Test
-  void luaStreamHandoffAndRocketFulfillmentRemainIdempotent() throws Exception {
+  void streamAckOutageKeepsDurableHandoffAndAllowsRocketFulfillment() throws Exception {
     long sku = 916010;
     jdbc.update("DELETE FROM tb_seckill_reservation WHERE voucher_id=?", sku);
     jdbc.update("DELETE FROM tb_voucher_order WHERE voucher_id=?", sku);
@@ -324,12 +335,43 @@ class RocketMqIntegrationTest {
             .filter(r -> String.valueOf(order).equals(String.valueOf(r.getValue().get("id"))))
             .findFirst()
             .orElseThrow(AssertionError::new);
-    ReflectionTestUtils.invokeMethod(coordinator, "handleOrderStreamMessage", record);
-    ReflectionTestUtils.invokeMethod(coordinator, "handleOrderStreamMessage", record);
+    StringRedisTemplate unavailableAck = spy(redis);
+    StreamOperations<String, Object, Object> stream = spy(redis.opsForStream());
+    doReturn(stream).when(unavailableAck).opsForStream();
+    doThrow(new DataAccessResourceFailureException("injected XACK failure"))
+        .when(stream)
+        .acknowledge(SeckillServiceImpl.STREAM, SeckillServiceImpl.GROUP, record.getId());
+    Counter ackRetries = metrics.counter("hmdp.seckill.handoffs", "result", "ack_retry");
+    double retriesBefore = ackRetries.count();
+    int failureCount = (Integer) ReflectionTestUtils.getField(coordinator, "maxDeliveries") + 1;
+    long event;
+    ReflectionTestUtils.setField(coordinator, "redis", unavailableAck);
+    try {
+      ReflectionTestUtils.invokeMethod(coordinator, "handleOrderStreamMessage", record);
+      event = fulfillmentEventId(order);
+      for (int i = 1; i < failureCount; i++) {
+        ReflectionTestUtils.invokeMethod(coordinator, "handleOrderStreamMessage", record);
+      }
+    } finally {
+      ReflectionTestUtils.setField(coordinator, "redis", redis);
+    }
+    assertTrue(isPending(record.getId()));
+    assertEquals(failureCount, ackRetries.count() - retriesBefore);
     assertEquals("PROCESSING", coordinator.queryReservationState(order));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "SELECT attempts FROM tb_seckill_reservation WHERE order_id=?", Integer.class, order));
+    assertEquals(
+        0L,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_seckill_dead_letter WHERE order_id=?", Long.class, order));
     assertEquals(
         0L,
         jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order WHERE id=?", Long.class, order));
+    ReflectionTestUtils.invokeMethod(coordinator, "handleOrderStreamMessage", record);
+    assertFalse(isPending(record.getId()));
+    assertEquals(event, fulfillmentEventId(order));
     assertEquals(
         1L,
         jdbc.queryForObject(
@@ -338,11 +380,7 @@ class RocketMqIntegrationTest {
             "seckill:" + order));
     relay.relayOutboxBatch();
     await(() -> "SUCCESS".equals(coordinator.queryReservationState(order)));
-    long event =
-        jdbc.queryForObject(
-            "SELECT id FROM tb_business_outbox WHERE idempotency_key=?",
-            Long.class,
-            "seckill:" + order);
+    await(() -> "DONE".equals(businessOutboxMapper.selectEventById(event).getState()));
     transport.publish(BusinessEvent.from(businessOutboxMapper.selectEventById(event)));
     assertEquals(
         1L,
@@ -352,5 +390,22 @@ class RocketMqIntegrationTest {
         jdbc.queryForObject(
             "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?", Integer.class, sku));
     assertEquals("0", redis.opsForValue().get("seckill:stock:" + sku));
+  }
+
+  private boolean isPending(RecordId id) {
+    return !redis.opsForStream()
+        .pending(
+            SeckillServiceImpl.STREAM,
+            SeckillServiceImpl.GROUP,
+            Range.closed(id.getValue(), id.getValue()),
+            1)
+        .isEmpty();
+  }
+
+  private long fulfillmentEventId(long orderId) {
+    return jdbc.queryForObject(
+        "SELECT id FROM tb_business_outbox WHERE idempotency_key=?",
+        Long.class,
+        "seckill:" + orderId);
   }
 }

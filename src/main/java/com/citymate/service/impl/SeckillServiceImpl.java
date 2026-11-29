@@ -112,6 +112,9 @@ public class SeckillServiceImpl implements ISeckillService {
   @Value("${citymate.reliability.claim-idle-ms:30000}")
   private long idleMillis;
 
+  @Value("${citymate.reliability.reservation-stale-minutes:30}")
+  private int reservationStaleMinutes;
+
   @Value("${citymate.reliability.scheduling-enabled:true}")
   private boolean enabled;
 
@@ -305,9 +308,7 @@ public class SeckillServiceImpl implements ISeckillService {
       if (ReservationState.PROCESSING.matches(queryReservationState(order.getId()))) {
         if (mqEnabled && mqSeckill) {
           enqueueFulfillmentTask(order);
-          // The durable outbox owns delivery now. Preserve the Lua PROCESSING display
-          // state.
-          redis.opsForStream().acknowledge(STREAM, GROUP, record.getId());
+          acknowledgeOutboxHandoff(record);
           return;
         } else {
           orders.getObject().persistSeckill(order);
@@ -352,6 +353,16 @@ public class SeckillServiceImpl implements ISeckillService {
       log.warn("订单消息 {} 执行失败: {}", record.getId(), summarizeFailureReason(e));
     } finally {
       metrics.timer("hmdp.seckill.consume").record(System.nanoTime() - began, TimeUnit.NANOSECONDS);
+    }
+  }
+
+  private void acknowledgeOutboxHandoff(MapRecord<String, Object, Object> record) {
+    try {
+      redis.opsForStream().acknowledge(STREAM, GROUP, record.getId());
+    } catch (RuntimeException failure) {
+      // Outbox owns fulfillment. Leave the entry for pending replay without charging attempts.
+      metrics.counter("hmdp.seckill.handoffs", "result", "ack_retry").increment();
+      log.warn("履约任务已交接，Stream 消息 {} 待重新确认", record.getId(), failure);
     }
   }
 
@@ -500,9 +511,14 @@ public class SeckillServiceImpl implements ISeckillService {
    */
   @Override
   public boolean lockReservationForFulfillment(VoucherOrder order) {
-    SeckillReservation reservation = seckillReservationMapper.selectStateForUpdate(order.getId());
+    SeckillReservation reservation =
+        seckillReservationMapper.selectReservationForUpdate(order.getId());
     if (reservation == null) {
       throw new IllegalStateException("缺少持久化抢购资格");
+    }
+    if (!reservation.getUserId().equals(order.getUserId())
+        || !reservation.getVoucherId().equals(order.getVoucherId())) {
+      throw new IllegalStateException("订单和持久化抢购资格的身份不一致");
     }
     String state = reservation.getState();
     if (ReservationState.FAILED.matches(state) || ReservationState.SUCCESS.matches(state)) {
@@ -636,6 +652,67 @@ public class SeckillServiceImpl implements ISeckillService {
     return groups.stream()
         .anyMatch(
             group -> GROUP.equals(group.groupName()) && !tailId.equals(group.lastDeliveredId()));
+  }
+
+  /** 对已持久化的超时预约核对履约证据，保留人工处理和库存补偿的边界。 */
+  @Scheduled(fixedDelay = 60000)
+  public void inspectStaleReservations() {
+    int ageMinutes = Math.max(1, reservationStaleMinutes);
+    List<Long> candidates = seckillReservationMapper.selectStaleProcessingOrders(ageMinutes);
+    if (candidates.isEmpty() || hasStreamWorkForInspection()) {
+      return;
+    }
+    for (Long orderId : candidates) {
+      try {
+        String outcome =
+            transactions.execute(status -> inspectStaleReservation(orderId, ageMinutes));
+        if (outcome != null) {
+          metrics.counter("hmdp.seckill.reservation.inspection", "result", outcome).increment();
+        }
+      } catch (RuntimeException unavailable) {
+        log.warn("秒杀预约 {} 巡检失败，下轮重试", orderId, unavailable);
+      }
+    }
+  }
+
+  private String inspectStaleReservation(long orderId, int ageMinutes) {
+    SeckillReservation reservation =
+        seckillReservationMapper.lockStaleProcessingOrder(orderId, ageMinutes);
+    if (reservation == null || seckillReservationMapper.hasActiveDelivery(orderId)) {
+      return null;
+    }
+    VoucherOrder order = voucherOrderMapper.selectById(orderId);
+    if (order != null
+        && reservation.getUserId().equals(order.getUserId())
+        && reservation.getVoucherId().equals(order.getVoucherId())) {
+      seckillReservationMapper.markSuccess(orderId);
+      return "order_confirmed";
+    }
+    // An Outbox retry can enqueue after the first Stream check and finish before the SQL read.
+    if (hasStreamWorkForInspection()) {
+      return null;
+    }
+    Object owner =
+        redis
+            .opsForHash()
+            .get(
+                "seckill:requests:" + reservation.getVoucherId(),
+                reservation.getUserId().toString());
+    String reason =
+        order != null
+            ? "同一订单号的正式订单与抢购预约身份不一致"
+            : "预约长期未履约，未发现待处理消息，Redis 资格"
+                + (Long.toString(orderId).equals(owner) ? "仍归属该请求" : "缺失或归属不符");
+    return seckillReservationMapper.markProcessingForReview(reason, orderId) == 1 ? "review" : null;
+  }
+
+  private boolean hasStreamWorkForInspection() {
+    if (!Boolean.TRUE.equals(redis.hasKey(STREAM))) {
+      return false;
+    }
+    // Check unread first: the consumer can move an unread entry to the pending list.
+    return hasUnreadStreamMessages()
+        || !redis.opsForStream().pending(STREAM, GROUP, Range.unbounded(), 1).isEmpty();
   }
 
   private void rebuildBuyerIndex(long voucherId) {

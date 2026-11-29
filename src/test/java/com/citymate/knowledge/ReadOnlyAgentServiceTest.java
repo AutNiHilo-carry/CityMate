@@ -138,6 +138,27 @@ class ReadOnlyAgentServiceTest {
   }
 
   @Test
+  void toolOnlyAnswerDoesNotCheckUnusedKnowledgeVersion() throws Exception {
+    reviewShopResult();
+    Map<String, Object> source = Collections.singletonMap("text", "Old booking rules");
+    Map<String, Object> knowledge = new LinkedHashMap<>();
+    knowledge.put("status", "OK");
+    knowledge.put("data", Collections.singletonMap("evidence", Collections.singletonList(source)));
+    when(tools.execute(eq("searchKnowledge"), anyMap(), any(), anyLong())).thenReturn(knowledge);
+    when(tools.sourcesCurrent(anyList(), anyLong())).thenReturn(false);
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(
+            calls("shop", "searchShops", "{}"),
+            calls("rule", "searchKnowledge", "{}"),
+            end(false, "运河火锅店", "[]"));
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("ANSWERED", result.get("status"));
+    assertTrue(((List<?>) result.get("sources")).isEmpty());
+    verify(tools, never()).sourcesCurrent(anyList(), anyLong());
+    verify(model).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  @Test
   void toolOnlyReviewRejectsTreatingVoucherPriceAsPaidAmount() throws Exception {
     request.setQuery("这张券我实际付了多少钱？");
     Map<String, Object> voucher = new LinkedHashMap<>();
@@ -177,7 +198,14 @@ class ReadOnlyAgentServiceTest {
     Map<String, Object> source = Collections.singletonMap("text", "需提前一天预约。");
     Map<String, Object> knowledge = new LinkedHashMap<>();
     knowledge.put("status", "OK");
-    knowledge.put("data", Collections.singletonMap("evidence", Collections.singletonList(source)));
+    Map<String, Object> unused = Collections.singletonMap("text", "Old booking rules");
+    knowledge.put("data", Collections.singletonMap("evidence", Arrays.asList(source, unused)));
+    when(tools.sourcesCurrent(anyList(), anyLong()))
+        .thenAnswer(
+            call -> {
+              List<Map<String, Object>> checked = call.getArgument(0);
+              return checked.size() == 1 && checked.get(0).get("text").equals(source.get("text"));
+            });
     when(tools.supports("listShopVouchers")).thenReturn(true);
     when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong())).thenReturn(voucher);
     when(tools.execute(eq("searchKnowledge"), anyMap(), any(), anyLong())).thenReturn(knowledge);
@@ -290,12 +318,13 @@ class ReadOnlyAgentServiceTest {
         .thenReturn(
             calls("one", "searchKnowledge", "{\"query\":\"规则\"}"), end(false, "根据规则解释", "[1]"));
     assertEquals("ANSWERED", status());
-    when(tools.sourcesCurrent(anyList(), anyLong())).thenReturn(false);
+    when(tools.sourcesCurrent(anyList(), anyLong())).thenReturn(true, false);
     when(model.toolTurn(anyList(), anyList(), anyInt()))
         .thenReturn(
             calls("two", "searchKnowledge", "{\"query\":\"规则\"}"), end(false, "过时回答", "[1]"));
     Map<String, Object> data = agent.query(request).getData();
     assertEquals("STALE_EVIDENCE", data.get("status"));
+    verify(model, times(2)).completeBounded(anyString(), anyString(), anyInt());
     assertTrue(((List<?>) data.get("sources")).isEmpty());
     assertTrue(((List<?>) data.get("observations")).isEmpty());
     assertFalse(data.get("answer").toString().contains("过时回答"));

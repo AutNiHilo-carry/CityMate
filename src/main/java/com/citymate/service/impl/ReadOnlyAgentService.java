@@ -297,7 +297,7 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
     if (!clarify && !evidence.isEmpty() && sources.isEmpty() && observations.isEmpty()) {
       return stopped("INVALID_MODEL_RESPONSE", trace);
     }
-    if (!evidence.isEmpty() && !tools.sourcesCurrent(evidence, remaining(deadline))) {
+    if (!sources.isEmpty() && !tools.sourcesCurrent(sources, remaining(deadline))) {
       return stopped("STALE_EVIDENCE", trace);
     }
     if (!sources.isEmpty() || !observations.isEmpty()) {
@@ -310,7 +310,7 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
       if (verdict == EvidenceSupportChecker.Verdict.UNVERIFIED) {
         return stopped("SUPPORT_CHECK_UNAVAILABLE", "ANSWER_SUPPORT_UNVERIFIED", trace);
       }
-      if (!evidence.isEmpty() && !tools.sourcesCurrent(evidence, remaining(deadline))) {
+      if (!sources.isEmpty() && !tools.sourcesCurrent(sources, remaining(deadline))) {
         return stopped("STALE_EVIDENCE", trace);
       }
     }

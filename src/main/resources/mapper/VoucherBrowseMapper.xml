@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.hmdp.mapper.VoucherBrowseMapper">
+<mapper namespace="com.citymate.mapper.VoucherBrowseMapper">
     <sql id="criteria">
         FROM tb_voucher v
         INNER JOIN tb_shop s ON s.id = v.shop_id
@@ -13,7 +13,7 @@
                 OR v.sub_title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
         </if>
     </sql>
-    <select id="search" resultType="com.hmdp.dto.VoucherOffer">
+    <select id="search" resultType="com.citymate.dto.VoucherOffer">
         SELECT v.id, v.shop_id, v.title, v.sub_title, v.rules, v.pay_value,
                v.actual_value, v.type, v.status, s.name AS shop_name,
                sv.stock, sv.begin_time, sv.end_time
@@ -41,7 +41,7 @@
         <if test="typeId != null">AND s.type_id = #{typeId}</if>
         ORDER BY s.name, s.id LIMIT 201
     </select>
-    <select id="find" resultType="com.hmdp.dto.VoucherOffer">
+    <select id="find" resultType="com.citymate.dto.VoucherOffer">
         SELECT v.id, v.shop_id, v.title, v.rules, v.pay_value, v.actual_value,
                v.type, v.status, sv.stock, sv.begin_time, sv.end_time
         FROM tb_voucher v

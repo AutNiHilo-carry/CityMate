@@ -59,13 +59,13 @@ for previous_run in prior_runs:
 for run_id in (*prior_runs, live_run, *([positive_run] if positive_run else [])):
     shutil.copyfile(root / 'target/agent-live' / run_id / 'result.json', archive / (run_id + '.json'))
 paths = [
-    'src/main/java/com/hmdp/agent/tool/ReadOnlyAgentTools.java',
-    'src/main/java/com/hmdp/knowledge/DeepSeekClient.java',
-    'src/main/java/com/hmdp/service/impl/ReadOnlyAgentService.java',
-    'src/test/java/com/hmdp/agent/tool/ReadOnlyAgentToolsTest.java',
-    'src/test/java/com/hmdp/knowledge/DeepSeekClientTest.java',
-    'src/test/java/com/hmdp/knowledge/AgentQueryIntegrationTest.java',
-    'src/test/java/com/hmdp/knowledge/ReadOnlyAgentServiceTest.java',
+    'src/main/java/com/citymate/agent/tool/ReadOnlyAgentTools.java',
+    'src/main/java/com/citymate/knowledge/DeepSeekClient.java',
+    'src/main/java/com/citymate/service/impl/ReadOnlyAgentService.java',
+    'src/test/java/com/citymate/agent/tool/ReadOnlyAgentToolsTest.java',
+    'src/test/java/com/citymate/knowledge/DeepSeekClientTest.java',
+    'src/test/java/com/citymate/knowledge/AgentQueryIntegrationTest.java',
+    'src/test/java/com/citymate/knowledge/ReadOnlyAgentServiceTest.java',
 ]
 report = dict(date='2026-11-09', testRun=test_run, releaseRun=release_run, liveRun=live_run,
               backend=dict(tests=188, failures=0, errors=0, skipped=0, checkstyle='passed',

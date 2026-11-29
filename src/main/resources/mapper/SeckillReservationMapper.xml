@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.hmdp.mapper.SeckillReservationMapper">
+<mapper namespace="com.citymate.mapper.SeckillReservationMapper">
 
-    <resultMap id="SeckillReservationMap" type="com.hmdp.entity.SeckillReservation">
+    <resultMap id="SeckillReservationMap" type="com.citymate.entity.SeckillReservation">
         <result column="order_id" property="orderId"/>
         <result column="voucher_id" property="voucherId"/>
         <result column="user_id" property="userId"/>

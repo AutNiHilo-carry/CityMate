@@ -126,7 +126,7 @@ def main():
         execute(compose + ['run', '--rm', '--no-deps', 'test'], timeout=600)
         suites = ci.junit_summary(run / 'junit')
         if ({s['name'] for s in suites} !=
-                {'com.hmdp.reliability.FavoriteMapperIntegrationTest'}
+                {'com.citymate.reliability.FavoriteMapperIntegrationTest'}
                 or any(s['failures'] or s['errors'] or s['skipped'] for s in suites)
                 or sum(s['tests'] for s in suites) == 0):
             raise RuntimeError('Fresh database test reports failed validation')

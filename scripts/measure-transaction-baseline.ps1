@@ -46,7 +46,7 @@ try {
   }
   Get-Content -LiteralPath $logPath -Tail 30
   if ($testExit -ne 0) { throw 'Transaction baseline failed. See target/phase6-transaction-baseline.log.' }
-  [xml]$junit = Get-Content -LiteralPath (Join-Path $projectDir 'target/surefire-reports/TEST-com.hmdp.reliability.TransactionBaselineIntegrationTest.xml') -Raw
+  [xml]$junit = Get-Content -LiteralPath (Join-Path $projectDir 'target/surefire-reports/TEST-com.citymate.reliability.TransactionBaselineIntegrationTest.xml') -Raw
   $suite = $junit.testsuite
   if ([int]$suite.tests -ne 1 -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0 -or [int]$suite.skipped -ne 0) {
     throw 'Baseline test did not execute successfully.'

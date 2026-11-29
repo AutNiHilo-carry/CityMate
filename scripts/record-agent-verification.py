@@ -32,20 +32,20 @@ for report in sorted((run / 'reports').glob('TEST-*.xml')):
                                        if k in ('classname', 'name', 'time')})
     ET.ElementTree(clean).write(archive / report.name, encoding='utf-8', xml_declaration=True)
     suites.append(dict(name=suite.attrib['name'], tests=int(suite.attrib['tests'])))
-agent_names = {'com.hmdp.knowledge.ReadOnlyAgentServiceTest',
-               'com.hmdp.agent.tool.ReadOnlyAgentToolsTest',
-               'com.hmdp.knowledge.AgentQueryIntegrationTest'}
+agent_names = {'com.citymate.knowledge.ReadOnlyAgentServiceTest',
+               'com.citymate.agent.tool.ReadOnlyAgentToolsTest',
+               'com.citymate.knowledge.AgentQueryIntegrationTest'}
 agent_count = sum(1 for cls, name in cases if cls in agent_names)
 assert agent_count == 22
-assert ('com.hmdp.knowledge.DeepSeekClientTest',
+assert ('com.citymate.knowledge.DeepSeekClientTest',
         'nativeToolTurnPreservesToolReplyIdsAndDisablesThinking') in cases
 paths = [
-    'src/main/java/com/hmdp/knowledge/DeepSeekClient.java',
-    'src/main/java/com/hmdp/service/IReadOnlyAgentService.java',
-    'src/main/java/com/hmdp/service/impl/ReadOnlyAgentService.java',
-    'src/main/java/com/hmdp/agent/tool/ReadOnlyAgentTools.java',
-    'src/main/java/com/hmdp/controller/AgentQueryController.java',
-    'src/main/java/com/hmdp/dto/AgentQueryRequest.java',
+    'src/main/java/com/citymate/knowledge/DeepSeekClient.java',
+    'src/main/java/com/citymate/service/IReadOnlyAgentService.java',
+    'src/main/java/com/citymate/service/impl/ReadOnlyAgentService.java',
+    'src/main/java/com/citymate/agent/tool/ReadOnlyAgentTools.java',
+    'src/main/java/com/citymate/controller/AgentQueryController.java',
+    'src/main/java/com/citymate/dto/AgentQueryRequest.java',
     'src/main/resources/agent-readonly-tools.json',
     'frontend/scripts/assistant.js', 'frontend/scripts/assistant-helpers.js',
     'frontend/assets/assistant.css', 'frontend/tests/assistant.test.js',

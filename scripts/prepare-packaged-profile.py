@@ -27,10 +27,10 @@ with zipfile.ZipFile(jar) as bundle:
     assert any(n.startswith('BOOT-INF/classes/mapper/') and n.endswith('.xml') for n in names)
     assert 'BOOT-INF/classes/application.yaml' in names
     class_versions={}
-    for name in ['com/hmdp/CityMateApplication.class','com/hmdp/reliability/RedisScripts.class']:
+    for name in ['com/citymate/CityMateApplication.class','com/citymate/reliability/RedisScripts.class']:
         entry='BOOT-INF/classes/'+name
-        if entry not in names and name.startswith('com/hmdp/CityMate'):
-            options=[n for n in names if n.startswith('BOOT-INF/classes/com/hmdp/') and n.endswith('Application.class')]
+        if entry not in names and name.startswith('com/citymate/CityMate'):
+            options=[n for n in names if n.startswith('BOOT-INF/classes/com/citymate/') and n.endswith('Application.class')]
             assert len(options)==1,options
             entry=options[0]
         major=struct.unpack('>H',bundle.read(entry)[6:8])[0]

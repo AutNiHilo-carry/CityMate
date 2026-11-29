@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.hmdp.mapper.BusinessOutboxMapper">
+<mapper namespace="com.citymate.mapper.BusinessOutboxMapper">
 
-    <resultMap id="BusinessOutboxTaskMap" type="com.hmdp.entity.BusinessOutboxTask">
+    <resultMap id="BusinessOutboxTaskMap" type="com.citymate.entity.BusinessOutboxTask">
         <result column="id" property="id"/>
         <result column="kind" property="kind"/>
         <result column="aggregate_id" property="aggregateId"/>

@@ -45,7 +45,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Independent load generator failed.' }
   $exitText = & docker wait $appContainer
   if ($LASTEXITCODE -ne 0 -or [int]$exitText -ne 0) { throw 'Profile application test failed.' }
-  [xml]$junit = Get-Content -LiteralPath (Join-Path $projectDir 'target/surefire-reports/TEST-com.hmdp.reliability.IndependentTransactionProfileIntegrationTest.xml') -Raw
+  [xml]$junit = Get-Content -LiteralPath (Join-Path $projectDir 'target/surefire-reports/TEST-com.citymate.reliability.IndependentTransactionProfileIntegrationTest.xml') -Raw
   $suite = $junit.testsuite
   if ([int]$suite.tests -ne 1 -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0 -or [int]$suite.skipped -ne 0) {
     throw 'Profile test skipped or failed.'

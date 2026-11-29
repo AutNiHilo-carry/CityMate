@@ -40,9 +40,9 @@ for name in ('artifact.json', 'deployment.json', 'smoke.json', 'agent-smoke.json
     if name in ('agent-smoke.json', 'claim-smoke.json'):
         assert value['allPassed']
     (archive / name).write_text(json.dumps(value, indent=2) + '\n')
-paths = ['src/main/java/com/hmdp/controller/AssistantClaimController.java',
-         'src/test/java/com/hmdp/knowledge/AssistantClaimControllerTest.java',
-         'src/test/java/com/hmdp/knowledge/AgentQueryIntegrationTest.java',
+paths = ['src/main/java/com/citymate/controller/AssistantClaimController.java',
+         'src/test/java/com/citymate/knowledge/AssistantClaimControllerTest.java',
+         'src/test/java/com/citymate/knowledge/AgentQueryIntegrationTest.java',
          'frontend/scripts/assistant.js', 'frontend/scripts/assistant-helpers.js',
          'frontend/tests/assistant.test.js', 'frontend/assets/assistant.css']
 report = dict(date='2026-11-10', stage='USER_CONFIRMED_CLAIM', testRun=test_run,

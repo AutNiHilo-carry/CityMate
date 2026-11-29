@@ -71,7 +71,7 @@ def main():
     passed("availability is explicitly returned", isinstance(row.get("orderable"), bool))
     jar = Path("target/citymate-0.0.1-SNAPSHOT.jar")
     sources = ["frontend/index.html", "frontend/scripts/app.js", "frontend/assets/business-ui.css",
-               "src/main/java/com/hmdp/service/impl/VoucherBrowseService.java",
+               "src/main/java/com/citymate/service/impl/VoucherBrowseService.java",
                "src/main/resources/mapper/VoucherBrowseMapper.xml"]
     report = {"checkedAtUtc": datetime.now(timezone.utc).isoformat(),
               "readOnly": True, "checks": checks, "failures": 0,

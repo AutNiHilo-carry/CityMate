@@ -78,7 +78,7 @@ def main():
         started = True
         execute(compose + ['run', '--rm', '--no-deps', 'test'], timeout=240)
         suites = ci.junit_summary(run / 'junit')
-        if ({s['name'] for s in suites} != {'com.hmdp.knowledge.EvidenceSupportLiveEvaluation'}
+        if ({s['name'] for s in suites} != {'com.citymate.knowledge.EvidenceSupportLiveEvaluation'}
                 or any(s['failures'] or s['errors'] or s['skipped'] for s in suites)):
             raise RuntimeError('Live evaluation suite did not complete successfully')
         manifest['suites'] = suites

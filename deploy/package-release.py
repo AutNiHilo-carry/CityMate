@@ -52,7 +52,13 @@ def main():
         bundle = Path(temporary) / 'citymate-cloud'
         bundle.mkdir()
         for name in CONFIG_FILES:
-            shutil.copy2(ROOT / 'deploy' / name, bundle / name)
+            source = ROOT / 'deploy' / name
+            target = bundle / name
+            if source.suffix == '.sh':
+                target.write_bytes(source.read_bytes().replace(b'\r\n', b'\n'))
+                shutil.copymode(source, target)
+            else:
+                shutil.copy2(source, target)
         shutil.copy2(jar, bundle / 'app.jar')
         shutil.copy2(ROOT / 'src/main/resources/db/hmdp.sql', bundle / 'hmdp.sql')
         (bundle / 'frontend').mkdir()

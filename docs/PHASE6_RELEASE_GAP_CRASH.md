@@ -40,10 +40,10 @@ python scripts/test-release-gap-crash.py
 仅操作 `citymate-release-gap-p6` 专用环境，端口 18092，数据库 hmdp_optimization_test。不要把诊断锁与断网步骤复制到业务环境。
 
 - [验证汇总](phase6-release-gap-verification.json)
-- [原始阶段证据](release-gap-recoveries/bb22aef5476248dabe454f610d7a1d57/981101-evidence.json)
-- [运行结果](release-gap-recoveries/bb22aef5476248dabe454f610d7a1d57/application.json)
-- [正式 JAR 核验](release-gap-recoveries/bb22aef5476248dabe454f610d7a1d57/artifact.json)、[实际运行方式](release-gap-recoveries/bb22aef5476248dabe454f610d7a1d57/runtime.json)
+- [阶段观测与运行核验摘录](evidence/phase6k-2026-11-09.json)
 - [上一轮关单已提交、Redis 待释放](PHASE6_EXPIRY_CRASH.md)
+
+摘录取自该历史运行，包含各阶段库存和 Inbox 状态、JAR SHA-256 及原件哈希。原始 `981101-evidence.json`、`application.json`、`artifact.json` 和 `runtime.json` 保存在本机的 `docs/release-gap-recoveries/bb22aef5476248dabe454f610d7a1d57/`，含本地运行环境细节。
 
 8 项 Python 诊断检查通过，Java 8 打包与 Checkstyle 通过；本轮没有重复运行整套 Java 回归。正式运行无源码挂载、测试 JVM 或生产故障开关。生产文件与既有留存哈希一致，Phase 6B 两份主基线逐字节保留。专用环境与运行镜像已清理，业务环境未更新，未 push。
 

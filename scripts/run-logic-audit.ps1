@@ -7,11 +7,14 @@ $project='citymate-logic-audit-'+$runId.Substring(0,12)
 $envFile=Join-Path $exchange 'empty.env'
 $compose=@('compose','--env-file',$envFile,'-p',$project,'-f',(Join-Path $projectDir 'dev/docker-compose.test.yml'))
 $started=$false
+$gitHead=$null
+$stage='docker'
 Push-Location $projectDir
 try {
+  New-Item -ItemType Directory -Force -Path $exchange | Out-Null
   & docker info --format '{{.ServerVersion}}'
   if ($LASTEXITCODE -ne 0) {throw 'Docker unavailable.'}
-  New-Item -ItemType Directory -Force -Path $exchange | Out-Null
+  $stage='prepare'
   $gitHead=(& git rev-parse HEAD)
   if ($LASTEXITCODE -ne 0) {throw 'Cannot identify the current Git commit.'}
   $gitStatus=@(& git status --porcelain)
@@ -31,17 +34,21 @@ try {
   elseif ($Mode -eq 'reliability') {$tests='MessagingIntegrationTest,OutboxRelayMetricsTest,CacheCdcIntegrationTest,CanalPauseRecoveryIntegrationTest,CanalBatchTest,CacheChangeProjectorTest'}
   else {$tests='*Test,!RedissonTest,!CacheBenchmarkIntegrationTest,!CacheCdcIntegrationTest,!CanalPauseRecoveryIntegrationTest,!KafkaBehaviorIntegrationTest,!RocketMqIntegrationTest,!ExperienceIntegrationTest,!IndependentTransactionProfileIntegrationTest,!TransactionBaselineIntegrationTest'}
   if ($Mode -ne 'reproduce') {
+    $stage='dependency-startup'
     $started=$true
     if ($Mode -eq 'broker') {
       & docker @compose up -d --wait mysql redis memcached rocketmq kafka canal
       if ($LASTEXITCODE -ne 0) {throw 'Broker dependencies failed.'}
+      $stage='rocketmq-topics'
       & docker @compose run --rm --no-deps mq-init
       if ($LASTEXITCODE -ne 0) {throw 'MQ topics failed.'}
+      $stage='kafka-topic'
       & docker @compose run --rm --no-deps kafka-init
     } elseif ($Mode -eq 'reliability') {& docker @compose up -d --wait mysql redis memcached canal}
     else {& docker @compose up -d --wait mysql redis memcached}
     if ($LASTEXITCODE -ne 0) {throw 'Isolated dependencies failed.'}
   }
+  $stage='run-tests'
   $logPath=Join-Path $exchange 'maven.log'
   $testStarted=[DateTime]::UtcNow
   $prior=$ErrorActionPreference
@@ -79,6 +86,13 @@ exit $result
   [IO.File]::WriteAllText((Join-Path $exchange 'result.json'),($result | ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
   Write-Output "AUDIT_RUN=$runId MODE=$Mode EXIT=$testExit"
   if ($testExit -ne 0) {throw 'Audit tests have failures; see fresh run reports.'}
+} catch {
+  if ((Test-Path -LiteralPath $exchange) -and
+      !(Test-Path -LiteralPath (Join-Path $exchange 'result.json'))) {
+    $failure=@{runId=$runId;mode=$Mode;gitHead=$gitHead;stage=$stage;status='FAILED';error=$_.Exception.Message}
+    [IO.File]::WriteAllText((Join-Path $exchange 'setup-failure.json'),($failure | ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
+  }
+  throw
 } finally {
   if ($started) {& docker @compose down -v}
   Pop-Location

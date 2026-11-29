@@ -1,0 +1,191 @@
+{
+  "date": "2026-11-27",
+  "scope": "historical local real-browser/model run; selected fields",
+  "originalSha256": {
+    "before.json": "13032ac54e05a7797956e06fdbcfcc95fe8160eeb2b98ad381264086de70db09",
+    "after.json": "180bd9151202bc7a114d136776bd23aa7e3c5979063caa7b98071d5b076a1955",
+    "summary.json": "0483200a30e271b79cab29b351925c8e71c97a24a5544c2d03d4da298566b5d4"
+  },
+  "summary": {
+    "beforeSemanticReview": "FAILED_ORDER_STATUS_INTERPRETATION",
+    "afterSemanticReview": "PASSED_MANUAL_REVIEW",
+    "topLevelQuestionsAcrossTwoRounds": 8,
+    "newDemoOrdersAcrossTwoRounds": 1,
+    "realPayment": false,
+    "afterChecks": 13,
+    "backendTestCount": 54,
+    "jarSha256": "282d724e265fc7e276516b1f5d25aa8a6b204255547d09ba91c98ae333b2f908",
+    "temporaryLoginsRemoved": true,
+    "frontendResponsesMocked": false
+  },
+  "before": {
+    "runId": "228ce6799b394549a0ad1bcf1328fff1",
+    "checkedAt": "2026-11-27T07:01:36.435Z",
+    "browserResponsesMocked": false,
+    "credentialRead": false,
+    "semanticReview": "FAILED_ORDER_STATUS_INTERPRETATION",
+    "topLevelModelRequests": 4,
+    "newOrdersCreated": 1,
+    "temporaryLoginRemoved": true,
+    "realPayment": false,
+    "cases": [
+      {
+        "name": "find-shops",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 3776
+      },
+      {
+        "name": "platform-rules",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 1028
+      },
+      {
+        "name": "coupon-rules",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 2127
+      },
+      {
+        "name": "order-result",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 2542
+      }
+    ],
+    "checks": [
+      {
+        "name": "real_model_shop_search",
+        "passed": true
+      },
+      {
+        "name": "comparison_of_live_tool_results",
+        "passed": true
+      },
+      {
+        "name": "rag_answer_has_current_source",
+        "passed": true
+      },
+      {
+        "name": "source_version_resolves",
+        "passed": true
+      },
+      {
+        "name": "real_model_queries_selected_free_coupon",
+        "passed": true
+      },
+      {
+        "name": "preview_does_not_create_an_order",
+        "passed": true
+      },
+      {
+        "name": "free_demo_order_held_in_database",
+        "passed": true
+      },
+      {
+        "name": "only_one_explicit_free_claim_post",
+        "passed": true
+      },
+      {
+        "name": "real_model_order_result_matches_owned_order",
+        "passed": true
+      },
+      {
+        "name": "no_browser_runtime_errors",
+        "passed": true
+      }
+    ]
+  },
+  "after": {
+    "runId": "c11d6474739e4f7cbe5285e54e64dd87",
+    "checkedAt": "2026-11-27T07:08:57.657Z",
+    "browserResponsesMocked": false,
+    "credentialRead": false,
+    "semanticReview": "PASSED_MANUAL_REVIEW",
+    "topLevelModelRequests": 4,
+    "newOrdersCreated": 0,
+    "temporaryLoginRemoved": true,
+    "realPayment": false,
+    "cases": [
+      {
+        "name": "find-shops",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 2848
+      },
+      {
+        "name": "platform-rules",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 958
+      },
+      {
+        "name": "coupon-rules",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 1823
+      },
+      {
+        "name": "order-result",
+        "http": 200,
+        "status": "ANSWERED",
+        "elapsedMs": 1640
+      }
+    ],
+    "checks": [
+      {
+        "name": "real_model_shop_search",
+        "passed": true
+      },
+      {
+        "name": "comparison_of_live_tool_results",
+        "passed": true
+      },
+      {
+        "name": "rag_answer_has_current_source",
+        "passed": true
+      },
+      {
+        "name": "source_version_resolves",
+        "passed": true
+      },
+      {
+        "name": "real_model_queries_selected_free_coupon",
+        "passed": true
+      },
+      {
+        "name": "preview_does_not_create_an_order",
+        "passed": true
+      },
+      {
+        "name": "free_demo_order_held_in_database",
+        "passed": true
+      },
+      {
+        "name": "only_one_explicit_free_claim_post",
+        "passed": true
+      },
+      {
+        "name": "claim_creates_one_or_reuses_existing_order",
+        "passed": true
+      },
+      {
+        "name": "real_model_order_result_matches_owned_order",
+        "passed": true
+      },
+      {
+        "name": "received_state_has_explicit_tool_meaning",
+        "passed": true
+      },
+      {
+        "name": "answer_confirms_received_without_unknown_state",
+        "passed": true
+      },
+      {
+        "name": "no_browser_runtime_errors",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@ CONFIG_FILES = (
     'nginx.conf', 'demo-images.conf', 'init-env.sh', 'init-images.sh', 'README.md',
 )
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif'}
+FRONTEND_NOTICE_FILES = {'vendor/licenses/vue-2.5.16.txt', 'vendor/licenses/element-ui.txt'}
 
 
 def copy_tree(source, destination, images_only=False):
@@ -27,7 +28,7 @@ def copy_tree(source, destination, images_only=False):
             continue
         if not images_only and file.suffix.lower() not in {
             '.html', '.js', '.css', '.json', '.woff', '.woff2', '.ttf', *IMAGE_SUFFIXES
-        }:
+        } and relative.as_posix() not in FRONTEND_NOTICE_FILES:
             continue
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)

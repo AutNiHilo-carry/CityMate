@@ -2,6 +2,7 @@ $ErrorActionPreference='Stop'
 $projectDir=Split-Path $PSScriptRoot -Parent
 $runId=[Guid]::NewGuid().ToString('N')
 $folder=Join-Path $projectDir ('target/local-releases/'+$runId)
+$backupJar=Join-Path $folder 'previous.jar'
 $jar=Join-Path $projectDir 'target/citymate-0.0.1-SNAPSHOT.jar'
 $buildCompose=@('compose','-p','citymate-release-build','-f',(Join-Path $projectDir 'dev/docker-compose.test.yml'))
 $buildStarted=$false
@@ -47,7 +48,7 @@ try {
   $existing=@(& docker ps -aq --filter 'label=com.docker.compose.project=citymate-release-build')
   if ($existing.Count -gt 0) {throw 'Inspect an existing release-build environment first.'}
   New-Item -ItemType Directory -Force -Path $folder | Out-Null
-  if (Test-Path -LiteralPath $jar) {Copy-Item -LiteralPath $jar -Destination (Join-Path $folder 'previous.jar')}
+  if (Test-Path -LiteralPath $jar) {Copy-Item -LiteralPath $jar -Destination $backupJar}
   $command=@'
 set -eu
 mkdir -p /tmp/citymate-release
@@ -102,7 +103,10 @@ cp target/citymate-0.0.1-SNAPSHOT.jar /workspace/target/local-releases/__RUN__/r
   $mysqlAfter=Read-CitymateContainer 'citymate-mysql-1'
   $redisAfter=Read-CitymateContainer 'citymate-redis-1'
   if ($mysqlBefore.Id -ne $mysqlAfter.Id -or $redisBefore.Id -ne $redisAfter.Id) {throw 'Database containers unexpectedly changed.'}
-  $meta=@{runId=$runId;status='JAVA_UPDATED_HEALTHY';apiPort=$port;previousContainerId=$javaBefore.Id;currentContainerId=$javaAfter.Id;javaCommand=$javaAfter.Config.Cmd;databaseContainersPreserved=$true;mysqlVolumes=@($mysqlAfter.Mounts | Where-Object Type -eq 'volume' | Select-Object Name,Destination);redisVolumes=@($redisAfter.Mounts | Where-Object Type -eq 'volume' | Select-Object Name,Destination);previousJarSha256=(Get-FileHash -LiteralPath (Join-Path $folder 'previous.jar') -Algorithm SHA256).Hash.ToLower();installedJarSha256=(Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash.ToLower();sourceAudit='docs/logic-audit-verification.json'}
+  $previousJarHash=if (Test-Path -LiteralPath $backupJar) {
+    (Get-FileHash -LiteralPath $backupJar -Algorithm SHA256).Hash.ToLowerInvariant()
+  } else {$null}
+  $meta=@{runId=$runId;status='JAVA_UPDATED_HEALTHY';apiPort=$port;previousContainerId=$javaBefore.Id;currentContainerId=$javaAfter.Id;javaCommand=$javaAfter.Config.Cmd;databaseContainersPreserved=$true;mysqlVolumes=@($mysqlAfter.Mounts | Where-Object Type -eq 'volume' | Select-Object Name,Destination);redisVolumes=@($redisAfter.Mounts | Where-Object Type -eq 'volume' | Select-Object Name,Destination);previousJarSha256=$previousJarHash;installedJarSha256=(Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash.ToLower();artifactVerification='artifact.json'}
   [IO.File]::WriteAllText((Join-Path $folder 'deployment.json'),($meta | ConvertTo-Json -Depth 6),(New-Object Text.UTF8Encoding($false)))
   [IO.File]::WriteAllText((Join-Path $projectDir 'target/local-releases/last-run.json'),(@{runId=$runId;folder=$folder} | ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
   Write-Output "Local audit release updated and healthy: $runId"

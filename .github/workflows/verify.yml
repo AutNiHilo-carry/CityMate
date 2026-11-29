@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       reliability:
-        description: Run the isolated Canal and Outbox integration tests
+        description: Run isolated regression, Canal/Outbox, and RocketMQ/Kafka integration tests
         type: boolean
         default: false
 
@@ -44,18 +44,23 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.reliability }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [regression, reliability, broker]
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Canal and Outbox
+      - name: Run isolated ${{ matrix.mode }} tests
         shell: pwsh
-        run: ./scripts/run-logic-audit.ps1 -Mode reliability
+        run: ./scripts/run-logic-audit.ps1 -Mode ${{ matrix.mode }}
       - name: Archive integration reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reliability-${{ github.sha }}-${{ github.run_attempt }}
+          name: integration-${{ matrix.mode }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             target/logic-audit/*/result.json
+            target/logic-audit/*/setup-failure.json
             target/logic-audit/*/sources.sha256
             target/logic-audit/*/maven.log
             target/logic-audit/*/reports/TEST-*.xml

@@ -20,7 +20,7 @@
 Set-Location -LiteralPath '<CITYMATE_PROJECT_DIR>'
 ```
 
-打包还要求同级的 `nginx-1.18.0/html/hmdp/imgs` 原始图片目录存在；2026-10-30 本地验收已从现有发布包恢复这份外部资源；复制项目到其他位置时仍需保留，否则打包脚本会明确报错。以下是 Bash 示例；Windows 安装的 Python 命令若为 `python`，将 `python3` 换为 `python`。
+默认打包只需当前仓库和编译好的 JAR。缺失的课程种子图片由发布包内置的占位图补齐。已有可分发的种子图片时，可用 `python3 deploy/package-release.py --images-dir "/path/to/seed-images"` 打包。以下是 Bash 示例。Windows 上也可使用 `python`。
 
 ```bash
 # 本机有 Maven 时使用；跳过业务测试，但保留已有构建检查
@@ -37,7 +37,7 @@ docker run --rm -v "$PWD:/workspace" \
 python3 deploy/package-release.py
 ```
 
-生成 `target/citymate-cloud-release.tar.gz`。包内只有可执行 JAR、前端、初始数据库 SQL、初始图片、云端配置与校验清单，不包含 `.env`、SSH 密钥、IDE 状态或本机数据库备份。它建立新的演示环境，不会把本机现有订单/用户/库存整体迁过去。
+生成 `target/citymate-cloud-release.tar.gz`。包内有可执行 JAR、前端、初始数据库 SQL、可选种子图片、云端配置与校验清单。它建立新的演示环境，打包内容不包含本机凭据、数据库备份或用户上传文件。
 
 通过阿里云远程连接工具的文件上传功能，把这个包传到服务器 `/root`。也可在 Mac 终端使用：
 
@@ -79,7 +79,7 @@ curl -i 'http://127.0.0.1:8080/api/shop-type/list'
 
 构建只把预编译 JAR 放入 Java 8 运行镜像，云端无需重新运行 Maven。首次仍需下载基础镜像。若 Docker Hub 拉取失败，要使用你有权限的镜像仓库/加速配置，或通过可信本机 `docker save` 上传所需镜像；不要随意替换为来源不明的项目镜像。
 
-`image-init` 的 Exited(0) 表示初始图片复制完成，是正常状态。复制不覆盖已有同路径图片，后续上传数据保存在 uploads 卷。web 的健康检查经过 `/api/actuator/health`，等待 Java 启动后才能 healthy。
+`image-init` 的 Exited(0) 表示种子图片初始化完成。默认包里的种子目录为空，服务仍可正常启动。已提供的种子图片会复制到 `uploads` 卷中，保留同路径的现有图片。用户上传也保存在独立于发布包的 `uploads` 持久卷中，升级时复用该卷。web 的健康检查经过 `/api/actuator/health`，等待 Java 启动后才能 healthy。
 
 网页端口为 `0.0.0.0:8080`；Java 8081 仅绑定服务器本机；MySQL、Redis、Memcache不发布宿主端口。公网访问通过 Nginx，管理运维 `/api/ops/` 和 Prometheus 路由不在该入口公开。Nginx 重写 X-Forwarded-For，Java按 native策略恢复访客地址，避免所有人被简单当成同一个代理 IP限流。
 
@@ -133,7 +133,7 @@ Docker 的标准 firewalld 集成会为 Docker 桥接接口创建专用 zone。�
 
 体验页：`http://203.0.113.10:8080/experience.html`。
 
-先在自己的电脑浏览器打开，核对真实店铺数据、图片、筛选和缓存采样。课程店铺图片有第三方 URL，并非全部是本地文件；这些图片依赖外站可用性，页面已有加载失败占位图。本地分类、笔记图片和前端资源已打包。再让一位外部体验者打开，确认安全组范围和公网链路。
+先在自己的电脑浏览器打开，核对真实店铺数据、图片、筛选和缓存采样。课程店铺图片中的第三方 URL 依赖外站可用性，页面会在加载失败时显示占位图。发布包带有分类图标、种子图片回退配置和前端资源。再让一位外部体验者打开，确认安全组范围和公网链路。
 
 当前验证码不会真正发送到手机。试用者在登录页面点获取验证码后，部署者需要在服务器读取对应时段的 Java日志并提供验证码。现有调试日志不标注手机号，多人初步体验请按账号依次操作。不要公开整个日志，也不要共享自己的管理员 token。
 

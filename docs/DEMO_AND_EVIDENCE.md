@@ -2,7 +2,9 @@
 
 整理日期：2026-11-09。目的：用一条交易业务讲清实现、恢复责任与验证结果。配套 [简历与讲解](RESUME_AND_INTERVIEW.md)。本页为操作手册与既有证据导航，本轮未重新启动业务容器、录制视频或执行压测。
 
-最新代码已完成 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md)，并已 [更新本地预构建 JAR、完成 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示仍需按本页走查；历史性能和故障记录保留原版本范围。
+历史记录包括 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md) 和 [预构建 JAR 的 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示可按本页走查。当前提交的基础 CI 与手动集成验收产物可在 [Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml) 查看。
+
+Actions 中基础 CI 和手动集成验收的产物保留 30 天。仓库内的历史摘录保留运行编号和原件哈希，完整原件位置见各自报告。[Phase 6K 崩溃恢复摘录](evidence/phase6k-2026-11-09.json) · [Agent 两轮真实链路摘录](evidence/agent-live-journey-2026-11-27.json)
 
 ## 演示前准备
 
@@ -54,6 +56,7 @@
 
 ## 性能与回归证据索引
 
+- [隔离回归](../README.md#隔离回归)包含应用回归、Canal 与 Outbox、RocketMQ 与 Kafka 三组。本地运行后查看 `target/logic-audit/<runId>/`。Actions 手动启用 `reliability` 后，按模式取对应提交的 `integration-<mode>-<sha>-<attempt>` 产物。
 - [缓存恢复](PHASE2_CACHE_RECOVERY.md)：旧回填、失效和恢复的选定用例。
 - [秒杀正确性](PHASE3_SECKILL_CORRECTNESS.md)：资格、一人一单、库存与事务断言。
 - [失败补偿](PHASE4_DURABLE_COMPENSATION.md)、[超时关单](PHASE5_ORDER_EXPIRY.md)：身份校验、幂等与回库规则。

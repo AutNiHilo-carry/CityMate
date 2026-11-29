@@ -1,0 +1,89 @@
+{
+  "date": "2026-11-09",
+  "runId": "bb22aef5476248dabe454f610d7a1d57",
+  "scope": "historical local isolated run; selected fields",
+  "originalSha256": {
+    "981101-evidence.json": "4cb6edd4b2d22d739064f2227f92fbe0ab0453b8e9c45327215c76ac441c8c1a",
+    "application.json": "50cd67aafb34a5695bd58c1a8c1045cf3fedd53850034a7d32409c21ec9c2f12",
+    "artifact.json": "dff10e743f39a0883acd6f57499887dbd14669ead2f78a36581a0836ccfd7f74",
+    "runtime.json": "0ad47bd73d62a82beea2178977e21cdea7810fa4bb261390bf3e6511e0ca34ae"
+  },
+  "application": {
+    "passed": true,
+    "productionHooksAdded": false,
+    "manualBusinessRepairUsed": false,
+    "manualMessageReplayUsed": false,
+    "brokerProcessRestarted": false,
+    "databaseOrRedisCrashed": false
+  },
+  "stages": {
+    "committedCancellationBeforeKill": {
+      "orderStatus": 4,
+      "orders": 1,
+      "databaseRemaining": 2,
+      "redisRemaining": "1",
+      "releaseDone": 0,
+      "releaseInbox": 0,
+      "releaseEvents": 1,
+      "releaseMarkerTtl": -2
+    },
+    "redisReleasedBeforeInboxCommit": {
+      "orderStatus": 4,
+      "orders": 1,
+      "databaseRemaining": 2,
+      "redisRemaining": "2",
+      "releaseDone": 0,
+      "releaseInbox": 0,
+      "releaseEvents": 1,
+      "releaseMarkerTtl": -1
+    },
+    "afterKill": {
+      "orderStatus": 4,
+      "orders": 1,
+      "databaseRemaining": 2,
+      "redisRemaining": "2",
+      "releaseDone": 0,
+      "releaseInbox": 0,
+      "releaseEvents": 1,
+      "releaseMarkerTtl": -1
+    },
+    "final": {
+      "orderStatus": 4,
+      "orders": 1,
+      "databaseRemaining": 2,
+      "redisRemaining": "2",
+      "releaseDone": 1,
+      "releaseInbox": 1,
+      "releaseEvents": 1,
+      "releaseMarkerTtl": -1
+    }
+  },
+  "blockedReleaseTransaction": {
+    "state": "LOCK WAIT",
+    "isolationLevel": "READ COMMITTED"
+  },
+  "applicationKilled": {
+    "exitCode": 137,
+    "oomKilled": false
+  },
+  "startedAt": "2026-11-09T06:18:28.552411+00:00",
+  "completedAt": "2026-11-09T06:22:03.497633+00:00",
+  "originalTransactionGoneBeforeRestart": true,
+  "recoveryObservationSeconds": 49.64100000000326,
+  "httpRetryReturnedOriginalOrderId": true,
+  "artifact": {
+    "jarSha256": "d3f59eb1eba3026fe3a527cec0518e6bd22d10df59abae17a67f243e7ab4dd01",
+    "jarSizeBytes": 104018147,
+    "testProbeAbsent": true,
+    "envFileAbsent": true,
+    "javaClassMajorVersions": [
+      52
+    ]
+  },
+  "runtime": {
+    "bindMountCount": 0,
+    "appHasMavenParent": false,
+    "appHasTestJvm": false,
+    "javaVersion": "openjdk version \"1.8.0_504\"\r\nOpenJDK Runtime Environment (Temurin)(build 1.8.0_504-b01)\r\nOpenJDK 64-Bit Server VM (Temurin)(build 25.504-b01, mixed mode)"
+  }
+}

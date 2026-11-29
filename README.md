@@ -6,7 +6,7 @@
 
 [本地启动](#快速启动) · [轻量部署](deploy/README.md) · [演示与证据导航](docs/DEMO_AND_EVIDENCE.md) · [课程来源与贡献](CONTRIBUTIONS.md)
 
-提交 `7f8c78f` 的远端基础 CI 已通过。本地另有收藏数据库集成验收和轻量部署冒烟记录。轻量方案覆盖基础业务，AI 助手使用完整开发环境演示。[远端 CI](https://github.com/AutNiHilo-carry/CityMate/actions/runs/46109537760) · [验收范围与复跑命令](docs/ACCEPTANCE_2026-11-28.md) · [阶段记录](docs/PROJECT_STATUS.md)
+GitHub Actions 记录各提交的基础 CI 结果。手动启用 `reliability` 可运行应用回归、Canal 与 Outbox、RocketMQ 与 Kafka 三组隔离测试，并分别下载报告。[Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml) · [隔离回归](#隔离回归) · [阶段记录](docs/PROJECT_STATUS.md)
 
 **详细教程：[项目 Wiki](wiki/README.md)**。包含 13 章和接口附录，按业务问题、方案推导、源码讲解、操作验证与常见问题展开。
 
@@ -23,7 +23,7 @@
 | 行为分析 | 浏览、订单及模拟付款事件，5/60 分钟商家热榜 |
 | 体验与运维 | 缓存路径、Kafka 持久回执、本人订单任务进度、管理员复核与监控 |
 
-配套桌面页面位于 [frontend](frontend)，调用本项目 Java 接口。当前部署默认使用该页面。开发 Compose 仍引用外部课程图片目录 `../nginx-1.18.0/html/hmdp/imgs`，本地验收已从现有发布包恢复该目录的 57 个图片文件；迁移项目时仍需保留这份外部目录。
+配套桌面页面位于 [frontend](frontend)，调用本项目 Java 接口。仓库自带分类图标和占位图，课程种子图片缺失时会显示占位图。
 
 ## 核心技术亮点
 
@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-citymate.ps1
 
 脚本检查 Docker、启动完整依赖，并等待网页代理的健康检查和分类查询都通过后显示访问地址；不会删除数据卷。未构建 JAR 时加 `-FromSource`，由 Java 容器使用 Maven 从源码启动。修改 Java 代码后须重新构建 JAR，或使用 `-FromSource`；仅修改前端可刷新页面。存在项目根目录 `.env` 时，脚本使用其中的 AI 配置，并在完成后恢复终端原有环境变量。
 
-开发 Compose 将 `../nginx-1.18.0/html/hmdp/imgs` 用作图片与上传目录，本地验收已从现有发布包恢复 57 个文件。该目录位于 Java 仓库之外；首次复制项目时需确认图片资源完整，或明确配置一个 Java 可写、Nginx 可读的共享图片目录并调整两处挂载；空目录只能支持后续上传，不能恢复演示数据中的历史图片。云端打包脚本也要求原始图片目录存在，缺失时会拒绝打包。
+开发 Compose 默认将上传写入 `dev/uploads/`，Nginx 从同一目录读取。升级已有环境前，在根目录 `.env` 设置 `HMDP_UPLOADS_DIR` 指向原图片目录的绝对路径，继续使用原上传数据。全新克隆直接使用默认配置。
 
 ```bash
 docker compose -p citymate -f dev/docker-compose.yml up -d
@@ -169,7 +169,7 @@ docker compose -p citymate -f dev/docker-compose.yml down
 
 ```text
 citymate/
-├── src/main/java/com/hmdp/
+├── src/main/java/com/citymate/
 │   ├── controller/       HTTP 接口
 │   ├── service/          业务接口与实现
 │   ├── mapper/           数据访问接口
@@ -210,18 +210,17 @@ npm --prefix frontend test
 
 ### 隔离回归
 
-[测试 Compose](dev/docker-compose.test.yml) 使用独立项目与数据库 `hmdp_optimization_test`。先创建 Maven 缓存卷，再运行：
+从仓库根目录运行 [隔离审计脚本](scripts/run-logic-audit.ps1)。它会创建独立的 Compose 项目和测试库，结束后清理本次容器与数据卷。
 
-```bash
-docker volume create citymate_maven-cache
-docker compose -p hmdp-optimization-test -f dev/docker-compose.test.yml run --rm test
-# 仅清理这套明确命名的隔离测试环境
-docker compose -p hmdp-optimization-test -f dev/docker-compose.test.yml down -v
+```powershell
+./scripts/run-logic-audit.ps1 -Mode regression
+./scripts/run-logic-audit.ps1 -Mode reliability
+./scripts/run-logic-audit.ps1 -Mode broker
 ```
 
-测试覆盖缓存并发与版本、真实 CDC、消息租约与去重、Kafka 聚合、秒杀身份与补偿、订单归属和页面观察接口。部分用例会清理隔离测试数据，不将测试连接指向业务数据库，也不直接以未知配置运行全部课程演示测试。
+`regression` 覆盖订单、预约、缓存与 Agent 的应用回归。`reliability` 覆盖真实 Canal 暂停与重放、MySQL Outbox/Inbox 状态及投递指标，其中 Outbox 测试使用模拟发布器。`broker` 覆盖真实 RocketMQ 和 Kafka。运行结果、Git HEAD、源码 SHA-256 清单和 JUnit 报告写入 `target/logic-audit/<runId>/`。如果依赖初始化就失败，该目录会记录失败阶段。
 
-已有 [验证报告](docs/experience-verification.json) 生成于 **2026-10-10 北京时间 23:13:58**：90 项 Java 测试、24 个套件，失败/错误/跳过均为 0；12 项前端测试、Google Java 格式和 Checkstyle 检查通过。这是历史结果，本次 README 修改没有重跑业务测试。
+已有 [验证报告](docs/experience-verification.json) 生成于 **2026-10-10 北京时间 23:13:58**：90 项 Java 测试、24 个套件，失败/错误/跳过均为 0；12 项前端测试、Google Java 格式和 Checkstyle 检查通过。这是当时的历史验收结果。
 
 [缓存性能记录](docs/cache-benchmark.json) 在单实例、固定热点、并发 8、每阶段 10000 请求、预热 200 的条件下，该报告生成于 **2026-10-11 12:54:47（北京时间）**，记录约 4922 → 9332 QPS，测量阶段详情回源 10000 → 0。该记录用于说明特定查询场景的优化，不能推导全站或秒杀容量。
 

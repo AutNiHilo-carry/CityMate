@@ -34,7 +34,7 @@
 - 使用两轮之间保留的同一笔演示订单，复验新增订单数为 0。订单保留在演示作者账号下供开发核查，其他用户不能据此读取其订单。
 - 使用脚本 `node scripts/audit-agent-live-journey.cjs` 可复现。脚本只接受预留演示账号和指定免费普通券，不读取或输出模型密钥，不拦截或模拟回答。
 
-[验收摘要](agent-live-journey/2026-11-27/summary.json) · [修正前原始结果](agent-live-journey/2026-11-27/before.json) · [修正后原始结果](agent-live-journey/2026-11-27/after.json)
+[两轮验收结果摘录](evidence/agent-live-journey-2026-11-27.json)保留运行编号、每题状态和耗时、检查项、人工复核结论及原件哈希。原始 `before.json`、`after.json` 和 `summary.json` 保存在本机的 `docs/agent-live-journey/2026-11-27/`，包含演示账号和订单标识，以及原始回答和工具结果。
 
 截图位于 `target/agent-live-journey/` 对应记录目录。修正后的 JAR 哈希已记入摘要，服务已重新启动并通过健康检查。
 

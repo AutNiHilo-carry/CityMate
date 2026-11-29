@@ -297,9 +297,10 @@ if stock<=0 then return 1 end
 redis.call('DECR',KEYS[1])
 redis.call('SADD',KEYS[2],ARGV[2])
 redis.call('HSET',KEYS[5],ARGV[2],ARGV[3])
-redis.call('HSET',KEYS[6],'orderId',ARGV[3],'userId',ARGV[2],'voucherId',ARGV[1],'state','PROCESSING')
+local streamId=redis.call('XADD',KEYS[3],'*','userId',ARGV[2],'voucherId',ARGV[1],'id',ARGV[3])
+redis.call('HSET',KEYS[6],'orderId',ARGV[3],'userId',ARGV[2],'voucherId',ARGV[1],
+  'state','PROCESSING','streamIds',streamId)
 redis.call('EXPIRE',KEYS[6],604800)
-redis.call('XADD',KEYS[3],'*','userId',ARGV[2],'voucherId',ARGV[1],'id',ARGV[3])
 return 0
 ```
 
@@ -580,6 +581,8 @@ stock 缺失返回 -1、类型异常返回 -2，是“无法安全补偿”，�
 一次秒杀至少涉及活动状态、预约状态和订单支付状态。活动说明是否开放准入；预约说明这次资格是否已经完成履约；订单支付状态说明生成的订单是否付款、取消或关闭。
 
 预约 SUCCESS 表示持久履约成功，不等于真实支付完成。预约 PROCESSING 也不等于请求失败；它可能已被准入并正在交接。REVIEW 表示需要核对，不能机械地当成失败后释放库存。面试时不把三套状态压成一个“成功/失败”，读代码时也分别定位对应字段。
+
+巡检使用 `seckill:request:{orderId}` 里记录的 Stream 消息 ID，分别判断该订单是否有未读或未确认消息，并核对其持久 Outbox 任务。首次抢购和人工重试都在写 Stream 的同一个 Lua 脚本中登记消息 ID。旧记录、记录已过期或消息历史超过上限时，巡检沿用共享消费组的保守检查。每轮最多检查 100 笔，并向后推进扫描位置。确认缺少履约证据的预约进入 REVIEW，库存由独立的人工补偿流程处理。
 
 <a id="section-17-02"></a>
 

@@ -60,6 +60,8 @@ class RedisScriptsTest {
           "rate-limit.lua",
           "seckill-compensate.lua",
           "seckill-release.lua",
+          "seckill-retry-stream.lua",
+          "seckill-stream-work.lua",
           "seckill.lua",
           "stream-lag.lua",
           "unlock.lua"

@@ -62,8 +62,9 @@
     <select id="selectStaleProcessingOrders" resultType="Long">
         SELECT r.order_id FROM tb_seckill_reservation r
         WHERE r.state='PROCESSING' AND r.updated_at &lt; TIMESTAMPADD(MINUTE,-#{ageMinutes},NOW(3))
+          AND r.order_id &gt; #{afterId}
           AND NOT EXISTS (<include refid="activeDelivery"/>)
-        ORDER BY r.updated_at,r.order_id LIMIT 100
+        ORDER BY r.order_id LIMIT #{limit}
     </select>
 
     <select id="lockStaleProcessingOrder" resultMap="SeckillReservationMap">

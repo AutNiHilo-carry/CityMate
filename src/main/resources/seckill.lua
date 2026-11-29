@@ -18,7 +18,8 @@ if stock<=0 then return 1 end
 redis.call('DECR',KEYS[1])
 redis.call('SADD',KEYS[2],ARGV[2])
 redis.call('HSET',KEYS[5],ARGV[2],ARGV[3])
-redis.call('HSET',KEYS[6],'orderId',ARGV[3],'userId',ARGV[2],'voucherId',ARGV[1],'state','PROCESSING')
+local streamId=redis.call('XADD',KEYS[3],'*','userId',ARGV[2],'voucherId',ARGV[1],'id',ARGV[3])
+redis.call('HSET',KEYS[6],'orderId',ARGV[3],'userId',ARGV[2],'voucherId',ARGV[1],
+  'state','PROCESSING','streamIds',streamId)
 redis.call('EXPIRE',KEYS[6],604800)
-redis.call('XADD',KEYS[3],'*','userId',ARGV[2],'voucherId',ARGV[1],'id',ARGV[3])
 return 0

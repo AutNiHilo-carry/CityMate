@@ -13,13 +13,14 @@ import com.citymate.mapper.VoucherOrderMapper;
 import com.citymate.messaging.BusinessEventType;
 import com.citymate.messaging.ProjectionResult;
 import com.citymate.reliability.MediaStorage;
+import com.citymate.reliability.RedisScripts;
 import com.citymate.service.IBehaviorJournalService;
 import com.citymate.service.IBusinessProjectionService;
 import com.citymate.service.IOrderLifecycleService;
 import com.citymate.service.ISeckillService;
 import com.citymate.utils.CacheClient;
 import java.sql.Timestamp;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Resource;
@@ -27,6 +28,7 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 /** 按业务类型分发投影；各步骤读取当前事实，支持消息重放。 */
@@ -34,6 +36,8 @@ import org.springframework.stereotype.Service;
 public class BusinessProjectionServiceImpl implements IBusinessProjectionService {
   private static final int FEED_BATCH_SIZE = 200;
   private static final int FEED_MAX_ENTRIES = 1000;
+  private static final DefaultRedisScript<Long> SECKILL_RETRY_STREAM =
+      RedisScripts.number("seckill-retry-stream.lua");
 
   @Resource
   private BlogMapper blogMapper;
@@ -188,11 +192,12 @@ public class BusinessProjectionServiceImpl implements IBusinessProjectionService
     if (!ReservationState.PROCESSING.matches(reservation.getState())) {
       return;
     }
-    Map<String, String> message = new HashMap<>();
-    message.put("id", String.valueOf(orderId));
-    message.put("userId", reservation.getUserId().toString());
-    message.put("voucherId", reservation.getVoucherId().toString());
-    redis.opsForStream().add(ISeckillService.STREAM, message);
+    redis.execute(
+        SECKILL_RETRY_STREAM,
+        Arrays.asList(ISeckillService.STREAM, "seckill:request:" + orderId),
+        String.valueOf(orderId),
+        reservation.getUserId().toString(),
+        reservation.getVoucherId().toString());
   }
 
   private ProjectionResult projectFeedBatch(BusinessOutboxTask task) {

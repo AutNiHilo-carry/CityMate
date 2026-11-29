@@ -22,7 +22,10 @@ public interface SeckillReservationMapper {
 
   int markProcessingForReview(@Param("reason") String reason, @Param("orderId") Long orderId);
 
-  List<Long> selectStaleProcessingOrders(@Param("ageMinutes") int ageMinutes);
+  List<Long> selectStaleProcessingOrders(
+      @Param("ageMinutes") int ageMinutes,
+      @Param("afterId") long afterId,
+      @Param("limit") int limit);
 
   SeckillReservation lockStaleProcessingOrder(
       @Param("orderId") long orderId, @Param("ageMinutes") int ageMinutes);

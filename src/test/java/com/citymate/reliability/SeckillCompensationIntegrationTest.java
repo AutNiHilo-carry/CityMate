@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,27 +123,20 @@ class SeckillCompensationIntegrationTest {
 
   @Test
   void staleReservationWaitsForUnreadAndPendingEntriesThenMovesToReviewWithoutReleasingStock() {
-    redis
-        .opsForStream()
-        .createGroup(SeckillServiceImpl.STREAM, ReadOffset.from("0"), SeckillServiceImpl.GROUP);
+    createInspectionGroup();
     makeReservationProcessing(true);
     coordinator.inspectStaleReservations();
     assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
 
-    List<MapRecord<String, Object, Object>> records =
-        redis
-            .opsForStream()
-            .read(
-                Consumer.from(SeckillServiceImpl.GROUP, "inspection-fixture"),
-                StreamReadOptions.empty().count(1),
-                StreamOffset.create(SeckillServiceImpl.STREAM, ReadOffset.lastConsumed()));
+    List<MapRecord<String, Object, Object>> records = readInspectionMessages();
     assertEquals(1, records.size());
     coordinator.inspectStaleReservations();
     assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
 
-    redis
-        .opsForStream()
-        .acknowledge(SeckillServiceImpl.STREAM, SeckillServiceImpl.GROUP, records.get(0).getId());
+    appendUnrelatedStreamEntry();
+    assertEquals(1, readInspectionMessages().size());
+    appendUnrelatedStreamEntry();
+    acknowledgeInspectionMessage(records.get(0));
     coordinator.inspectStaleReservations();
     assertEquals("REVIEW", coordinator.queryReservationState(orderId));
     assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
@@ -155,6 +149,96 @@ class SeckillCompensationIntegrationTest {
             "SELECT COUNT(*) FROM tb_business_outbox WHERE aggregate_id=?",
             Integer.class,
             orderId));
+  }
+
+  @Test
+  void olderPendingMessageSurvivesASecondDeliveryAndOutOfOrderAcknowledgement() {
+    createInspectionGroup();
+    MapRecord<String, Object, Object> original = readInspectionMessages().get(0);
+    assertTrue(coordinator.retryReservation(orderId).getSuccess());
+    relay.relayOutboxBatch();
+    MapRecord<String, Object, Object> retry = readInspectionMessages().get(0);
+    assertEquals(String.valueOf(orderId), retry.getValue().get("id"));
+    assertEquals(
+        original.getId().getValue() + "," + retry.getId().getValue(),
+        redis.opsForHash().get("seckill:request:" + orderId, "streamIds"));
+    acknowledgeInspectionMessage(retry);
+
+    makeReservationProcessing(true);
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+
+    acknowledgeInspectionMessage(original);
+    coordinator.inspectStaleReservations();
+    assertEquals("REVIEW", coordinator.queryReservationState(orderId));
+  }
+
+  @Test
+  void legacyReservationWithAnUntrackedRetryWaitsForTheWholeGroup() {
+    createInspectionGroup();
+    acknowledgeInspectionMessage(readInspectionMessages().get(0));
+    redis.opsForHash().delete("seckill:request:" + orderId, "streamIds");
+    assertTrue(coordinator.retryReservation(orderId).getSuccess());
+    relay.relayOutboxBatch();
+    assertFalse(redis.opsForHash().hasKey("seckill:request:" + orderId, "streamIds"));
+    acknowledgeInspectionMessage(readInspectionMessages().get(0));
+    appendUnrelatedStreamEntry();
+    makeReservationProcessing(true);
+
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+    acknowledgeInspectionMessage(readInspectionMessages().get(0));
+    coordinator.inspectStaleReservations();
+    assertEquals("REVIEW", coordinator.queryReservationState(orderId));
+  }
+
+  @Test
+  void advancesPastABatchOfDeferredLegacyReservations() {
+    createInspectionGroup();
+    acknowledgeInspectionMessage(readInspectionMessages().get(0));
+    appendUnrelatedStreamEntry();
+    List<Object[]> legacy = new ArrayList<>();
+    for (long i = 1; i <= 100; i++) {
+      legacy.add(new Object[] {940000 + i, SKU, 940000 + i});
+    }
+    jdbc.batchUpdate(
+        "INSERT INTO tb_seckill_reservation(order_id,voucher_id,user_id,state,updated_at) "
+            + "VALUES(?,?,?,'PROCESSING',TIMESTAMPADD(HOUR,-1,NOW(3)))",
+        legacy);
+    makeReservationProcessing(true);
+
+    coordinator.inspectStaleReservations();
+    assertEquals("PROCESSING", coordinator.queryReservationState(orderId));
+    coordinator.inspectStaleReservations();
+    assertEquals("REVIEW", coordinator.queryReservationState(orderId));
+    assertEquals("PROCESSING", coordinator.queryReservationState(940001L));
+  }
+
+  private void createInspectionGroup() {
+    redis
+        .opsForStream()
+        .createGroup(SeckillServiceImpl.STREAM, ReadOffset.from("0"), SeckillServiceImpl.GROUP);
+  }
+
+  private List<MapRecord<String, Object, Object>> readInspectionMessages() {
+    return redis
+        .opsForStream()
+        .read(
+            Consumer.from(SeckillServiceImpl.GROUP, "inspection-fixture"),
+            StreamReadOptions.empty().count(1),
+            StreamOffset.create(SeckillServiceImpl.STREAM, ReadOffset.lastConsumed()));
+  }
+
+  private void acknowledgeInspectionMessage(MapRecord<String, Object, Object> record) {
+    redis
+        .opsForStream()
+        .acknowledge(SeckillServiceImpl.STREAM, SeckillServiceImpl.GROUP, record.getId());
+  }
+
+  private void appendUnrelatedStreamEntry() {
+    redis.opsForStream().add(
+        SeckillServiceImpl.STREAM,
+        Collections.singletonMap("id", "940999"));
   }
 
   @Test

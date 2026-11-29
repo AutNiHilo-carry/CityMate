@@ -71,6 +71,9 @@ public class SeckillServiceImpl implements ISeckillService {
   public static final String GROUP = "g1";
 
   private static final DefaultRedisScript<Long> STREAM_LAG = RedisScripts.number("stream-lag.lua");
+  private static final DefaultRedisScript<Long> RESERVATION_STREAM_WORK =
+      RedisScripts.number("seckill-stream-work.lua");
+  private static final int RESERVATION_INSPECTION_BATCH = 100;
 
   @Resource
   private BusinessOutboxMapper businessOutboxMapper;
@@ -102,6 +105,7 @@ public class SeckillServiceImpl implements ISeckillService {
           });
   private volatile boolean running;
   private String pendingCursor = "-";
+  private long inspectionAfterOrderId;
   private final AtomicLong streamLag = new AtomicLong();
   private final AtomicLong reviewSize = new AtomicLong();
   private final AtomicLong pendingSize = new AtomicLong();
@@ -658,10 +662,14 @@ public class SeckillServiceImpl implements ISeckillService {
   @Scheduled(fixedDelay = 60000)
   public void inspectStaleReservations() {
     int ageMinutes = Math.max(1, reservationStaleMinutes);
-    List<Long> candidates = seckillReservationMapper.selectStaleProcessingOrders(ageMinutes);
-    if (candidates.isEmpty() || hasStreamWorkForInspection()) {
-      return;
-    }
+    List<Long> candidates =
+        seckillReservationMapper.selectStaleProcessingOrders(
+            ageMinutes, inspectionAfterOrderId, RESERVATION_INSPECTION_BATCH);
+    // Advance even if a legacy reservation must wait, and wrap after reaching the end.
+    inspectionAfterOrderId =
+        candidates.size() < RESERVATION_INSPECTION_BATCH
+            ? 0
+            : candidates.get(candidates.size() - 1);
     for (Long orderId : candidates) {
       try {
         String outcome =
@@ -678,7 +686,11 @@ public class SeckillServiceImpl implements ISeckillService {
   private String inspectStaleReservation(long orderId, int ageMinutes) {
     SeckillReservation reservation =
         seckillReservationMapper.lockStaleProcessingOrder(orderId, ageMinutes);
-    if (reservation == null || seckillReservationMapper.hasActiveDelivery(orderId)) {
+    // Check Stream before the first consistent SQL read. A completed handoff after the read
+    // could otherwise disappear from the Stream without appearing in that SQL snapshot.
+    if (reservation == null
+        || hasStreamWorkForInspection(orderId)
+        || seckillReservationMapper.hasActiveDelivery(orderId)) {
       return null;
     }
     VoucherOrder order = voucherOrderMapper.selectById(orderId);
@@ -689,7 +701,7 @@ public class SeckillServiceImpl implements ISeckillService {
       return "order_confirmed";
     }
     // An Outbox retry can enqueue after the first Stream check and finish before the SQL read.
-    if (hasStreamWorkForInspection()) {
+    if (hasStreamWorkForInspection(orderId)) {
       return null;
     }
     Object owner =
@@ -706,7 +718,16 @@ public class SeckillServiceImpl implements ISeckillService {
     return seckillReservationMapper.markProcessingForReview(reason, orderId) == 1 ? "review" : null;
   }
 
-  private boolean hasStreamWorkForInspection() {
+  private boolean hasStreamWorkForInspection(long orderId) {
+    Long tracked =
+        redis.execute(
+            RESERVATION_STREAM_WORK,
+            Arrays.asList(STREAM, "seckill:request:" + orderId),
+            GROUP,
+            Long.toString(orderId));
+    if (tracked != null && tracked >= 0) {
+      return tracked != 0;
+    }
     if (!Boolean.TRUE.equals(redis.hasKey(STREAM))) {
       return false;
     }

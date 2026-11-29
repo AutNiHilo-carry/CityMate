@@ -160,25 +160,6 @@ public class CacheClient {
     return baseTtlMillis + ThreadLocalRandom.current().nextLong(Math.max(1, baseTtlMillis / 10));
   }
 
-  public void set(String key, Object value, Long duration, TimeUnit durationUnit) {
-    invalidate(key);
-    redis
-        .opsForValue()
-        .set(
-            key,
-            JSONUtil.toJsonStr(value),
-            calculateTtlMillisWithJitter(duration, durationUnit),
-            TimeUnit.MILLISECONDS);
-  }
-
-  public void setWithLogicalExpire(String key, Object value, Long duration, TimeUnit durationUnit) {
-    RedisData data = new RedisData();
-    data.setData(value);
-    data.setExpireTime(LocalDateTime.now().plusSeconds(durationUnit.toSeconds(duration)));
-    invalidate(key);
-    redis.opsForValue().set(key, JSONUtil.toJsonStr(data));
-  }
-
   private <R> R decode(String json, Class<R> type) {
     JSONObject object = JSONUtil.parseObj(json);
     if (object.containsKey("expireTime") && object.containsKey("data")) {

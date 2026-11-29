@@ -5,11 +5,8 @@ import static com.citymate.utils.RedisConstants.CACHE_SHOP_TTL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,7 +66,14 @@ class ShopCacheCompatibilityTest {
     assertEquals(actual, result.getData());
     assertEquals(1, service.reads);
     verify(cache).invalidate(CACHE_SHOP_KEY + 1);
-    verify(cache, never()).set(anyString(), any(), anyLong(), any());
+    verify(cache)
+        .queryWithMutex(
+            eq(CACHE_SHOP_KEY),
+            eq(1L),
+            eq(Shop.class),
+            any(),
+            eq(CACHE_SHOP_TTL),
+            eq(TimeUnit.MINUTES));
   }
 
   @Test

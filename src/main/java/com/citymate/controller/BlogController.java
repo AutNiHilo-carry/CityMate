@@ -50,7 +50,7 @@ public class BlogController {
     return blogService.queryHotBlog(current);
   }
 
-  /** CityLens 使用的按店铺查询探店笔记接口。 */
+  /** 按店铺查询探店笔记。 */
   @GetMapping("/of/shop")
   public Result queryBlogByShop(
       @RequestParam("shopId") Long shopId,
@@ -58,7 +58,7 @@ public class BlogController {
     return blogService.queryBlogByShop(shopId, current);
   }
 
-  /** CityLens 只读证据检索：限定店铺后按标题或正文关键词查笔记。 */
+  /** 在指定店铺的笔记中按标题或正文关键词查找证据。 */
   @GetMapping("/search")
   public Result searchBlogEvidence(
       @RequestParam("shopId") Long shopId,

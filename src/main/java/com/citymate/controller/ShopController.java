@@ -37,7 +37,7 @@ public class ShopController {
     return shopService.queryShopDetail(id);
   }
 
-  /** 供 CityLens 使用的只读组合搜索，评分参数按数据库的 10 倍整数传入。 */
+  /** 按组合条件查询商户，评分参数按数据库的 10 倍整数传入。 */
   @GetMapping("/search")
   public Result searchShops(ShopSearchDTO criteria) {
     return shopService.searchShops(criteria);
@@ -68,13 +68,13 @@ public class ShopController {
     return shopService.catalog(criteria);
   }
 
-  /** CityLens 在组合两站前批量复核候选，直接读取当前店铺数据。 */
+  /** 批量查询候选店铺的当前数据。 */
   @GetMapping("/batch")
   public Result queryShopsByIds(@RequestParam("ids") List<Long> ids) {
     return shopService.queryShopsByIds(ids);
   }
 
-  /** 供 CityLens 在用户原话中匹配真实商圈，避免猜测地名。 */
+  /** 从用户原话中匹配已有商圈名称。 */
   @GetMapping("/areas")
   public Result listAreas() {
     return shopService.listAreas();

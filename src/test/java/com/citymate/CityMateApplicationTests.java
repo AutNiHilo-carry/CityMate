@@ -1,11 +1,12 @@
 package com.citymate;
 
-import static com.citymate.utils.RedisConstants.CACHE_SHOP_KEY;
 import static com.citymate.utils.RedisConstants.SHOP_GEO_KEY;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.citymate.dto.Result;
 import com.citymate.entity.Shop;
 import com.citymate.service.impl.ShopServiceImpl;
-import com.citymate.utils.CacheClient;
 import com.citymate.utils.RedisIdWorker;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +14,6 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.annotation.Resource;
 import org.junit.jupiter.api.Test;
@@ -24,9 +24,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 @SpringBootTest
 class CityMateApplicationTests {
-
-  @Resource
-  private CacheClient cacheClient;
 
   @Resource
   private ShopServiceImpl shopService;
@@ -61,9 +58,10 @@ class CityMateApplicationTests {
   }
 
   @Test
-  void testSaveShop() throws InterruptedException {
-    Shop shop = shopService.getById(1L);
-    cacheClient.setWithLogicalExpire(CACHE_SHOP_KEY + 1L, shop, 10L, TimeUnit.SECONDS);
+  void shopDetailLoadsThroughApplicationCache() {
+    Result result = shopService.queryById(1L);
+    assertTrue(result.getSuccess());
+    assertEquals(1L, ((Shop) result.getData()).getId());
   }
 
   @Test

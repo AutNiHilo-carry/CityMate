@@ -302,8 +302,11 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
       EvidenceSupportChecker.Verdict verdict =
           support.check(
               question, answer.path("answer").asText(), sources, observations, remaining(deadline));
-      if (verdict != EvidenceSupportChecker.Verdict.SUPPORTED) {
-        return stopped("INSUFFICIENT_EVIDENCE", "ANSWER_SUPPORT_" + verdict.name(), trace);
+      if (verdict == EvidenceSupportChecker.Verdict.UNSUPPORTED) {
+        return stopped("INSUFFICIENT_EVIDENCE", "ANSWER_SUPPORT_UNSUPPORTED", trace);
+      }
+      if (verdict == EvidenceSupportChecker.Verdict.UNVERIFIED) {
+        return stopped("SUPPORT_CHECK_UNAVAILABLE", "ANSWER_SUPPORT_UNVERIFIED", trace);
       }
       if (!tools.sourcesCurrent(evidence, remaining(deadline))) {
         return stopped("STALE_EVIDENCE", trace);
@@ -332,7 +335,13 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
   }
 
   private Result<Map<String, Object>> stopped(String status, List<Map<String, Object>> trace) {
-    return result(status, "本次未能完成可靠查询，请补充条件或稍后重试。", null, null, trace);
+    String answer = "本次未能完成可靠查询，请补充条件或稍后重试。";
+    if ("SUPPORT_CHECK_UNAVAILABLE".equals(status)) {
+      answer = "暂时无法核对回答，请稍后重试。";
+    } else if ("INSUFFICIENT_EVIDENCE".equals(status)) {
+      answer = "现有资料还不足以确认，请补充查询条件或联系商家。";
+    }
+    return result(status, answer, null, null, trace);
   }
 
   private Result<Map<String, Object>> stopped(

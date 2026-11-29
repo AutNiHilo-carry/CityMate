@@ -37,6 +37,7 @@ export function answerState(data) {
     INVALID_TOOL_RESULT: ["查询结果暂不可用", true],
     NO_EVIDENCE: ["暂未找到依据", false],
     INSUFFICIENT_EVIDENCE: ["现有资料不足", false],
+    SUPPORT_CHECK_UNAVAILABLE: ["暂时无法核对回答", true],
     STALE_EVIDENCE: ["资料已更新，请重试", true],
     MODEL_NOT_CONFIGURED: ["助手尚未启用，可查看原文", false],
     INVALID_MODEL_RESPONSE: ["暂时无法提供可靠回答", true],

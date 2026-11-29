@@ -224,6 +224,29 @@ test("a pending question prevents duplicate requests and retains the original sc
   assert.equal(vm.busy, false);
 });
 
+test("temporary support check failures offer retry while insufficient evidence prompts follow-up", async () => {
+  const vm = { ...assistantPage.data(), user: { id: "1" }, userReady: true,
+    requestSequence: 0, scrollToLatest() {} };
+  const body = { query: "优惠券哪里能用", shopId: "10" };
+  for (const mode of ["agent", "rules"]) {
+    for (const status of ["SUPPORT_CHECK_UNAVAILABLE", "INSUFFICIENT_EVIDENCE"]) {
+      vm.api = async (path) => {
+        assert.equal(path, mode === "agent" ? "/agent/query" : "/knowledge/answer");
+        return { data: { status, answered: false, sources: [] } };
+      };
+      await assistantPage.methods.send.call(vm, body, "店铺10", mode);
+      const message = vm.messages.at(-1);
+      const unavailable = status === "SUPPORT_CHECK_UNAVAILABLE";
+      assert.equal(message.state.label, unavailable ? "暂时无法核对回答" : "现有资料不足");
+      assert.equal(message.state.retry, unavailable);
+      assert.equal(message.canFollowUp, !unavailable);
+      assert.equal(message.state.answered, false);
+      assert.deepEqual(message.body, body);
+      assert.equal(message.mode, mode);
+    }
+  }
+});
+
 test("older voucher responses cannot replace the currently selected shop", async () => {
   let release;
   const vm = { ...assistantPage.data(), shopId: "1", voucherSequence: 0,

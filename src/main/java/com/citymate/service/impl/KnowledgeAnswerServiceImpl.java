@@ -117,13 +117,11 @@ public class KnowledgeAnswerServiceImpl implements IKnowledgeAnswerService {
               cited,
               java.util.Collections.emptyList(),
               (deadline - System.nanoTime()) / 1000000L);
-      if (verdict != EvidenceSupportChecker.Verdict.SUPPORTED) {
-        return outcome(
-            verdict == EvidenceSupportChecker.Verdict.UNSUPPORTED
-                ? "INSUFFICIENT_EVIDENCE"
-                : "SUPPORT_CHECK_UNAVAILABLE",
-            "现有资料还不足以可靠确认，请查看原文或联系商家",
-            new ArrayList<>());
+      if (verdict == EvidenceSupportChecker.Verdict.UNSUPPORTED) {
+        return outcome("INSUFFICIENT_EVIDENCE", "现有资料还不足以可靠确认，请查看原文或联系商家", new ArrayList<>());
+      }
+      if (verdict == EvidenceSupportChecker.Verdict.UNVERIFIED) {
+        return outcome("SUPPORT_CHECK_UNAVAILABLE", "暂时无法核对回答，请稍后重试。", new ArrayList<>());
       }
       for (Map<String, Object> item : evidence) {
         if (!Boolean.TRUE.equals(

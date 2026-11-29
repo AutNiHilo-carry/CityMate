@@ -248,6 +248,33 @@ class ReadOnlyAgentServiceTest {
   }
 
   @Test
+  void failedEvidenceReviewIsRetryableWithoutReturningTheDraft() throws Exception {
+    Map<String, Object> source = Collections.singletonMap("text", "付费券需要付款。");
+    Map<String, Object> found = new LinkedHashMap<>();
+    found.put("status", "OK");
+    found.put("data", Collections.singletonMap("evidence", Collections.singletonList(source)));
+    when(tools.execute(eq("searchKnowledge"), anyMap(), any(), anyLong())).thenReturn(found);
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(
+            calls("one", "searchKnowledge", "{}"),
+            end(false, "未复核的草稿。", "[1]"),
+            calls("two", "searchKnowledge", "{}"),
+            end(false, "未复核的草稿。", "[1]"));
+    when(model.completeBounded(anyString(), anyString(), anyInt()))
+        .thenThrow(new DeepSeekClient.Failure("MODEL_TIMEOUT"))
+        .thenReturn("invalid review");
+    for (int i = 0; i < 2; i++) {
+      Map<String, Object> result = agent.query(request).getData();
+      assertEquals("SUPPORT_CHECK_UNAVAILABLE", result.get("status"));
+      assertEquals("ANSWER_SUPPORT_UNVERIFIED", result.get("failureReason"));
+      assertEquals(false, result.get("answered"));
+      assertTrue(((List<?>) result.get("sources")).isEmpty());
+      assertTrue(((List<?>) result.get("observations")).isEmpty());
+      assertFalse(result.get("answer").toString().contains("未复核的草稿"));
+    }
+  }
+
+  @Test
   void timeoutDoesNotLeakDetailsAndReleasesConcurrencyPermit() throws Exception {
     when(model.toolTurn(anyList(), anyList(), anyInt()))
         .thenThrow(new DeepSeekClient.Failure("MODEL_TIMEOUT"));

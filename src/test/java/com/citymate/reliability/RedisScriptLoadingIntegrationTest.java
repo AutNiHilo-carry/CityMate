@@ -5,10 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.connection.stream.Consumer;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.RecordId;
+import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -60,6 +66,72 @@ class RedisScriptLoadingIntegrationTest {
     } finally {
       redis.delete(key);
     }
+  }
+
+  @Test
+  void atomicAcknowledgementDeletesOnlyProcessedRecordsInSingleGroup() {
+    String key = "test:stream-retention:" + UUID.randomUUID();
+    DefaultRedisScript<Long> ack = RedisScripts.number("seckill-ack-stream.lua");
+    try {
+      RecordId processed = redis.opsForStream().add(key, Collections.singletonMap("id", "1"));
+      RecordId unread = redis.opsForStream().add(key, Collections.singletonMap("id", "2"));
+      redis.opsForStream().createGroup(key, ReadOffset.from("0-0"), "g1");
+      readStream(key, 1);
+      assertEquals(Long.valueOf(0), ack(ack, key, unread));
+      assertEquals(Long.valueOf(1), ack(ack, key, processed));
+      assertEquals(Long.valueOf(0), ack(ack, key, processed));
+      assertEquals(Long.valueOf(1), redis.opsForStream().size(key));
+
+      redis.opsForStream().createGroup(key, ReadOffset.from("0-0"), "another");
+      readStream(key, 1);
+      assertEquals(Long.valueOf(1), ack(ack, key, unread));
+      assertEquals(Long.valueOf(1), redis.opsForStream().size(key));
+      assertEquals(
+          Long.valueOf(0),
+          redis.execute(
+              RedisScripts.number("seckill-clean-stream.lua"),
+              Collections.singletonList(key),
+              "g1"));
+      assertEquals(Long.valueOf(1), redis.opsForStream().size(key));
+    } finally {
+      redis.delete(key);
+    }
+  }
+
+  @Test
+  void legacyCleanupPreservesPendingAndUnreadRecords() {
+    String key = "test:stream-retention:" + UUID.randomUUID();
+    DefaultRedisScript<Long> clean = RedisScripts.number("seckill-clean-stream.lua");
+    try {
+      RecordId acknowledged =
+          redis.opsForStream().add(key, Collections.singletonMap("id", "1"));
+      RecordId pending = redis.opsForStream().add(key, Collections.singletonMap("id", "2"));
+      redis.opsForStream().add(key, Collections.singletonMap("id", "3"));
+      redis.opsForStream().createGroup(key, ReadOffset.from("0-0"), "g1");
+      readStream(key, 2);
+      assertEquals(Long.valueOf(1), redis.opsForStream().acknowledge(key, "g1", acknowledged));
+      assertEquals(Long.valueOf(1), redis.execute(clean, Collections.singletonList(key), "g1"));
+      assertEquals(Long.valueOf(2), redis.opsForStream().size(key));
+      assertEquals(Long.valueOf(0), redis.execute(clean, Collections.singletonList(key), "g1"));
+      assertEquals(Long.valueOf(1), redis.opsForStream().acknowledge(key, "g1", pending));
+      assertEquals(Long.valueOf(1), redis.execute(clean, Collections.singletonList(key), "g1"));
+      assertEquals(Long.valueOf(1), redis.opsForStream().size(key));
+    } finally {
+      redis.delete(key);
+    }
+  }
+
+  private Long ack(DefaultRedisScript<Long> script, String key, RecordId id) {
+    return redis.execute(script, Collections.singletonList(key), "g1", id.getValue());
+  }
+
+  private void readStream(String key, long count) {
+    redis
+        .opsForStream()
+        .read(
+            Consumer.from("g1", "worker"),
+            StreamReadOptions.empty().count(count),
+            StreamOffset.create(key, ReadOffset.lastConsumed()));
   }
 
   private boolean cached(DefaultRedisScript<Long> script) {

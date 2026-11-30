@@ -23,7 +23,8 @@ with zipfile.ZipFile(jar) as bundle:
         assert body==source.read_bytes(),entry
         scripts[source.name]=hashlib.sha256(body).hexdigest()
     assert {'seckill.lua', 'seckill-release.lua', 'seckill-compensate.lua',
-            'seckill-retry-stream.lua', 'seckill-stream-work.lua'} <= scripts.keys()
+            'seckill-retry-stream.lua', 'seckill-stream-work.lua',
+            'seckill-ack-stream.lua', 'seckill-clean-stream.lua'} <= scripts.keys()
     assert 'BOOT-INF/classes/db/migration/V10__versioned_public_knowledge.sql' in names
     assert any(n.startswith('BOOT-INF/classes/mapper/') and n.endswith('.xml') for n in names)
     assert 'BOOT-INF/classes/application.yaml' in names

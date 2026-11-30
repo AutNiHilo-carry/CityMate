@@ -58,6 +58,8 @@ class RedisScriptsTest {
           "cache-invalidate.lua",
           "consume-code.lua",
           "rate-limit.lua",
+          "seckill-ack-stream.lua",
+          "seckill-clean-stream.lua",
           "seckill-compensate.lua",
           "seckill-release.lua",
           "seckill-retry-stream.lua",

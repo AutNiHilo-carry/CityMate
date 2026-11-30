@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
 
@@ -19,6 +18,7 @@ import com.citymate.utils.UserHolder;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
@@ -34,8 +34,8 @@ import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
-import org.springframework.data.redis.core.StreamOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -336,11 +336,15 @@ class RocketMqIntegrationTest {
             .findFirst()
             .orElseThrow(AssertionError::new);
     StringRedisTemplate unavailableAck = spy(redis);
-    StreamOperations<String, Object, Object> stream = spy(redis.opsForStream());
-    doReturn(stream).when(unavailableAck).opsForStream();
-    doThrow(new DataAccessResourceFailureException("injected XACK failure"))
-        .when(stream)
-        .acknowledge(SeckillServiceImpl.STREAM, SeckillServiceImpl.GROUP, record.getId());
+    RedisScript<?> ack =
+        (RedisScript<?>) ReflectionTestUtils.getField(SeckillServiceImpl.class, "ACK_STREAM");
+    doThrow(new DataAccessResourceFailureException("injected Stream ACK script failure"))
+        .when(unavailableAck)
+        .execute(
+            ack,
+            Collections.singletonList(SeckillServiceImpl.STREAM),
+            SeckillServiceImpl.GROUP,
+            record.getId().getValue());
     Counter ackRetries = metrics.counter("hmdp.seckill.handoffs", "result", "ack_retry");
     double retriesBefore = ackRetries.count();
     int failureCount = (Integer) ReflectionTestUtils.getField(coordinator, "maxDeliveries") + 1;
@@ -371,6 +375,13 @@ class RocketMqIntegrationTest {
         jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order WHERE id=?", Long.class, order));
     ReflectionTestUtils.invokeMethod(coordinator, "handleOrderStreamMessage", record);
     assertFalse(isPending(record.getId()));
+    assertTrue(
+        redis
+            .opsForStream()
+            .range(
+                SeckillServiceImpl.STREAM,
+                Range.closed(record.getId().getValue(), record.getId().getValue()))
+            .isEmpty());
     assertEquals(event, fulfillmentEventId(order));
     assertEquals(
         1L,

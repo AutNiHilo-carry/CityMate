@@ -73,6 +73,10 @@ public class SeckillServiceImpl implements ISeckillService {
   private static final DefaultRedisScript<Long> STREAM_LAG = RedisScripts.number("stream-lag.lua");
   private static final DefaultRedisScript<Long> RESERVATION_STREAM_WORK =
       RedisScripts.number("seckill-stream-work.lua");
+  private static final DefaultRedisScript<Long> ACK_STREAM =
+      RedisScripts.number("seckill-ack-stream.lua");
+  private static final DefaultRedisScript<Long> CLEAN_STREAM =
+      RedisScripts.number("seckill-clean-stream.lua");
   private static final int RESERVATION_INSPECTION_BATCH = 100;
 
   @Resource
@@ -109,6 +113,7 @@ public class SeckillServiceImpl implements ISeckillService {
   private final AtomicLong streamLag = new AtomicLong();
   private final AtomicLong reviewSize = new AtomicLong();
   private final AtomicLong pendingSize = new AtomicLong();
+  private final AtomicLong streamSize = new AtomicLong();
 
   @Value("${citymate.reliability.max-deliveries:5}")
   private int maxDeliveries;
@@ -140,6 +145,7 @@ public class SeckillServiceImpl implements ISeckillService {
     this.orders = orders;
     this.metrics = metrics;
     metrics.gauge("hmdp.seckill.pending", pendingSize);
+    metrics.gauge("hmdp.seckill.stream.entries", streamSize);
     metrics.gauge("hmdp.seckill.lag", streamLag);
     metrics.gauge("hmdp.seckill.review", reviewSize);
   }
@@ -248,6 +254,12 @@ public class SeckillServiceImpl implements ISeckillService {
     Long lag = redis.execute(STREAM_LAG, Collections.singletonList(STREAM), GROUP);
     streamLag.set(lag == null ? -1 : lag);
     reviewSize.set(seckillReservationMapper.countReviewRequests());
+    streamSize.set(Optional.ofNullable(redis.opsForStream().size(STREAM)).orElse(0L));
+  }
+
+  @Scheduled(fixedDelay = 10000)
+  public void cleanAcknowledgedStreamHistory() {
+    redis.execute(CLEAN_STREAM, Collections.singletonList(STREAM), GROUP);
   }
 
   private void reclaimPending() {
@@ -360,9 +372,13 @@ public class SeckillServiceImpl implements ISeckillService {
     }
   }
 
+  private void acknowledgeStreamMessage(RecordId id) {
+    redis.execute(ACK_STREAM, Collections.singletonList(STREAM), GROUP, id.getValue());
+  }
+
   private void acknowledgeOutboxHandoff(MapRecord<String, Object, Object> record) {
     try {
-      redis.opsForStream().acknowledge(STREAM, GROUP, record.getId());
+      acknowledgeStreamMessage(record.getId());
     } catch (RuntimeException failure) {
       // Outbox owns fulfillment. Leave the entry for pending replay without charging attempts.
       metrics.counter("hmdp.seckill.handoffs", "result", "ack_retry").increment();
@@ -381,7 +397,7 @@ public class SeckillServiceImpl implements ISeckillService {
       MapRecord<String, Object, Object> record, long orderId) {
     String state = queryReservationState(orderId);
     redis.opsForHash().put("seckill:request:" + orderId, "state", state);
-    redis.opsForStream().acknowledge(STREAM, GROUP, record.getId());
+    acknowledgeStreamMessage(record.getId());
     metrics
         .counter("hmdp.seckill.deliveries", "result", state.toLowerCase(Locale.ROOT))
         .increment();
@@ -394,7 +410,7 @@ public class SeckillServiceImpl implements ISeckillService {
           saveDeadLetter(record, order == null ? null : order.getId(), e);
           return null;
         });
-    redis.opsForStream().acknowledge(STREAM, GROUP, record.getId());
+    acknowledgeStreamMessage(record.getId());
     metrics.counter("hmdp.seckill.deliveries", "result", "invalid").increment();
     log.warn("隔离冲突或无效消息 {}: {}", record.getId(), summarizeFailureReason(e));
   }

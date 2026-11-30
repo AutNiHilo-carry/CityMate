@@ -30,7 +30,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
@@ -41,7 +40,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.data.domain.Range;
-import org.springframework.data.redis.connection.RedisZSetCommands.Limit;
 import org.springframework.data.redis.connection.stream.ByteRecord;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
@@ -49,7 +47,6 @@ import org.springframework.data.redis.connection.stream.PendingMessage;
 import org.springframework.data.redis.connection.stream.PendingMessages;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.RecordId;
-import org.springframework.data.redis.connection.stream.StreamInfo;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.RedisCallback;
@@ -71,6 +68,8 @@ public class SeckillServiceImpl implements ISeckillService {
   public static final String GROUP = "g1";
 
   private static final DefaultRedisScript<Long> STREAM_LAG = RedisScripts.number("stream-lag.lua");
+  private static final DefaultRedisScript<Long> GROUP_STREAM_WORK =
+      RedisScripts.number("seckill-group-work.lua");
   private static final DefaultRedisScript<Long> RESERVATION_STREAM_WORK =
       RedisScripts.number("seckill-stream-work.lua");
   private static final DefaultRedisScript<Long> ACK_STREAM =
@@ -651,27 +650,15 @@ public class SeckillServiceImpl implements ISeckillService {
   }
 
   private boolean hasUnfinishedActivityWork(long voucherId) {
-    PendingMessages pending = redis.opsForStream().pending(STREAM, GROUP, Range.unbounded(), 1);
-    // Stream 由多活动共享；必须同时排除未读消息和未确认消息，不能只看本活动预约。
-    boolean unreadMessages = hasUnreadStreamMessages();
-    return !pending.isEmpty()
-        || unreadMessages
+    return hasGroupStreamWork()
         || seckillReservationMapper.countUnfinishedRequests(voucherId) > 0
         || businessOutboxMapper.countUnfinishedStockReleases(voucherId) > 0;
   }
 
-  private boolean hasUnreadStreamMessages() {
-    List<StreamInfo.XInfoGroup> groups =
-        redis.opsForStream().groups(STREAM).stream().collect(Collectors.toList());
-    List<MapRecord<String, Object, Object>> tail =
-        redis.opsForStream().reverseRange(STREAM, Range.unbounded(), Limit.limit().count(1));
-    if (tail.isEmpty()) {
-      return false;
-    }
-    String tailId = tail.get(0).getId().getValue();
-    return groups.stream()
-        .anyMatch(
-            group -> GROUP.equals(group.groupName()) && !tailId.equals(group.lastDeliveredId()));
+  private boolean hasGroupStreamWork() {
+    // A consumer can move an unread entry to the pending list in one Redis command.
+    Long work = redis.execute(GROUP_STREAM_WORK, Collections.singletonList(STREAM), GROUP);
+    return !Long.valueOf(0L).equals(work);
   }
 
   /** 对已持久化的超时预约核对履约证据，保留人工处理和库存补偿的边界。 */
@@ -747,9 +734,7 @@ public class SeckillServiceImpl implements ISeckillService {
     if (!Boolean.TRUE.equals(redis.hasKey(STREAM))) {
       return false;
     }
-    // Check unread first: the consumer can move an unread entry to the pending list.
-    return hasUnreadStreamMessages()
-        || !redis.opsForStream().pending(STREAM, GROUP, Range.unbounded(), 1).isEmpty();
+    return hasGroupStreamWork();
   }
 
   private void rebuildBuyerIndex(long voucherId) {

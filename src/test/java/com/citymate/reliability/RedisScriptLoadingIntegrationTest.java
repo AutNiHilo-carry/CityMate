@@ -99,6 +99,30 @@ class RedisScriptLoadingIntegrationTest {
   }
 
   @Test
+  void groupWorkTracksUnreadPendingAndRetainedHistory() {
+    String key = "test:stream-work:" + UUID.randomUUID();
+    DefaultRedisScript<Long> work = RedisScripts.number("seckill-group-work.lua");
+    DefaultRedisScript<Long> ack = RedisScripts.number("seckill-ack-stream.lua");
+    try {
+      assertEquals(Long.valueOf(-1), redis.execute(work, Collections.singletonList(key), "g1"));
+      RecordId retained = redis.opsForStream().add(key, Collections.singletonMap("id", "1"));
+      RecordId newest = redis.opsForStream().add(key, Collections.singletonMap("id", "2"));
+      assertEquals(Long.valueOf(-1), redis.execute(work, Collections.singletonList(key), "g1"));
+      redis.opsForStream().createGroup(key, ReadOffset.from("0-0"), "g1");
+      readStream(key, 1);
+      assertEquals(Long.valueOf(1), redis.opsForStream().acknowledge(key, "g1", retained));
+      assertEquals(Long.valueOf(1), redis.execute(work, Collections.singletonList(key), "g1"));
+      readStream(key, 1);
+      assertEquals(Long.valueOf(1), redis.execute(work, Collections.singletonList(key), "g1"));
+      assertEquals(Long.valueOf(1), ack(ack, key, newest));
+      assertEquals(Long.valueOf(1), redis.opsForStream().size(key));
+      assertEquals(Long.valueOf(0), redis.execute(work, Collections.singletonList(key), "g1"));
+    } finally {
+      redis.delete(key);
+    }
+  }
+
+  @Test
   void legacyCleanupPreservesPendingAndUnreadRecords() {
     String key = "test:stream-retention:" + UUID.randomUUID();
     DefaultRedisScript<Long> clean = RedisScripts.number("seckill-clean-stream.lua");

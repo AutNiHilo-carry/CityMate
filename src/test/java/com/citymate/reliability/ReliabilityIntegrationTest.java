@@ -527,6 +527,29 @@ class ReliabilityIntegrationTest {
   }
 
   @Test
+  void activityRecoveryWaitsForDeliveryBeforeDatabaseRegistration() {
+    user(23001);
+    Result accepted = orders.seckillVoucher(SKU);
+    assertTrue(accepted.getSuccess());
+    long orderId = ((Number) accepted.getData()).longValue();
+
+    assertFalse(coordinator.recoverActivity(SKU).getSuccess());
+    MapRecord<String, Object, Object> pending = read().get(0);
+    assertEquals(
+        0L,
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM tb_seckill_reservation WHERE order_id=?", Long.class, orderId));
+    assertFalse(coordinator.recoverActivity(SKU).getSuccess());
+    assertEquals("PREPARING", redis.opsForHash().get("seckill:activity:" + SKU, "state"));
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+
+    handle(pending);
+    assertTrue(coordinator.recoverActivity(SKU).getSuccess());
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(accepted.getData(), orders.seckillVoucher(SKU).getData());
+  }
+
+  @Test
   void ordinaryCancellationAllowsReorderAndSnapshotSurvivesPriceChanges() {
     jdbc.update("UPDATE tb_voucher SET type=0,pay_value=100 WHERE id=?", SKU);
     user(24001);

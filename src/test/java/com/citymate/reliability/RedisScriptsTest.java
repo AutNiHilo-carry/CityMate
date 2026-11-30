@@ -61,6 +61,7 @@ class RedisScriptsTest {
           "seckill-ack-stream.lua",
           "seckill-clean-stream.lua",
           "seckill-compensate.lua",
+          "seckill-group-work.lua",
           "seckill-release.lua",
           "seckill-retry-stream.lua",
           "seckill-stream-work.lua",

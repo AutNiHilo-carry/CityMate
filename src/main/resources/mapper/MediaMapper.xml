@@ -2,10 +2,29 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.citymate.mapper.MediaMapper">
 
-    <insert id="insertOwner">
-        INSERT INTO tb_media_owner(path,user_id)
-        VALUES(#{path},#{userId})
+    <select id="lockUploader" resultType="long">
+        SELECT id FROM tb_user WHERE id=#{userId} FOR UPDATE
+    </select>
+
+    <select id="countStoredUploads" resultType="int">
+        SELECT COUNT(*) FROM tb_media_owner
+        WHERE user_id=#{userId} AND state IN ('UPLOADING','ACTIVE','DELETING')
+    </select>
+
+    <insert id="reserveUpload">
+        INSERT INTO tb_media_owner(path,user_id,state)
+        VALUES(#{path},#{userId},'UPLOADING')
     </insert>
+
+    <update id="markActive">
+        UPDATE tb_media_owner SET state='ACTIVE' WHERE path=#{path} AND state='UPLOADING'
+    </update>
+
+    <select id="selectAbandonedUploads" resultType="string">
+        SELECT path FROM tb_media_owner
+        WHERE state='UPLOADING' AND created_at &lt; NOW() - INTERVAL 1 HOUR
+        ORDER BY created_at,path LIMIT 100
+    </select>
 
     <select id="selectOwnerForUpdate" resultType="map">
         SELECT user_id,state

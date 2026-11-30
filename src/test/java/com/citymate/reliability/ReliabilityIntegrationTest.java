@@ -42,6 +42,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +56,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -855,6 +857,90 @@ class ReliabilityIntegrationTest {
           Files.deleteIfExists(path);
         }
       }
+    }
+  }
+
+  @Test
+  void parallelUploadsShareAccountQuota(@TempDir Path directory) throws Exception {
+    long uploader = 24501L;
+    jdbc.update(
+        "INSERT INTO tb_user(id,phone,nick_name) VALUES(24501,'13801024501','media quota')");
+    Object originalDir = ReflectionTestUtils.getField(media, "uploadDir");
+    Object originalLimit = ReflectionTestUtils.getField(media, "maxUploads");
+    ReflectionTestUtils.setField(media, "uploadDir", directory.toString());
+    ReflectionTestUtils.setField(media, "maxUploads", 1);
+    ExecutorService workers = Executors.newFixedThreadPool(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      byte[] png = {(byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0};
+      Callable<Result> upload =
+          () -> {
+            assertTrue(start.await(5, TimeUnit.SECONDS));
+            return media.upload(
+                new MockMultipartFile("file", "quota.png", "image/png", png), uploader);
+          };
+      Future<Result> first = workers.submit(upload);
+      Future<Result> second = workers.submit(upload);
+      start.countDown();
+      Result a = first.get(10, TimeUnit.SECONDS);
+      Result b = second.get(10, TimeUnit.SECONDS);
+      assertTrue(a.getSuccess() ^ b.getSuccess());
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "SELECT COUNT(*) FROM tb_media_owner WHERE user_id=? AND state='ACTIVE'",
+              Integer.class,
+              uploader));
+      String path = (String) (a.getSuccess() ? a : b).getData();
+      assertTrue(Files.isRegularFile(directory.resolve(path.substring(1))));
+    } finally {
+      workers.shutdownNow();
+      assertTrue(workers.awaitTermination(10, TimeUnit.SECONDS));
+      jdbc.update("DELETE FROM tb_media_owner WHERE user_id=?", uploader);
+      jdbc.update("DELETE FROM tb_user WHERE id=?", uploader);
+      ReflectionTestUtils.setField(media, "uploadDir", originalDir);
+      ReflectionTestUtils.setField(media, "maxUploads", originalLimit);
+    }
+  }
+
+  @Test
+  void abandonedUploadUsesExistingDurableDeletion(@TempDir Path directory) throws Exception {
+    String old = "/blogs/0/0/dbaaa101.png";
+    String fresh = "/blogs/0/0/dbaaa102.png";
+    String active = "/blogs/0/0/dbaaa103.png";
+    Object originalDir = ReflectionTestUtils.getField(mediaStorage, "uploadDir");
+    ReflectionTestUtils.setField(mediaStorage, "uploadDir", directory.toString());
+    Path partialFile = directory.resolve(old.substring(1));
+    try {
+      Files.createDirectories(partialFile.getParent());
+      Files.write(partialFile, new byte[] {1});
+      jdbc.update(
+          "INSERT INTO tb_media_owner(path,user_id,state,created_at) VALUES "
+              + "(?,1010,'UPLOADING',NOW()-INTERVAL 2 HOUR),"
+              + "(?,1010,'UPLOADING',NOW()),"
+              + "(?,1010,'ACTIVE',NOW()-INTERVAL 2 HOUR)",
+          old,
+          fresh,
+          active);
+
+      media.recoverAbandonedUploads();
+      media.recoverAbandonedUploads();
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "SELECT COUNT(*) FROM tb_business_outbox "
+                  + "WHERE kind='MEDIA_DELETE' AND resource_path=?",
+              Integer.class,
+              old));
+      outbox.relayOutboxBatch();
+      assertFalse(Files.exists(partialFile));
+      String state = "SELECT state FROM tb_media_owner WHERE path=?";
+      assertEquals("DELETED", jdbc.queryForObject(state, String.class, old));
+      assertEquals("UPLOADING", jdbc.queryForObject(state, String.class, fresh));
+      assertEquals("ACTIVE", jdbc.queryForObject(state, String.class, active));
+    } finally {
+      jdbc.update("DELETE FROM tb_media_owner WHERE path IN (?,?,?)", old, fresh, active);
+      ReflectionTestUtils.setField(mediaStorage, "uploadDir", originalDir);
     }
   }
 

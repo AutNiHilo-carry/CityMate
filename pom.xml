@@ -15,6 +15,10 @@
     <description>CityMate local life and intelligent services platform</description>
     <properties>
         <java.version>1.8</java.version>
+        <tomcat.version>9.0.124</tomcat.version>
+        <jackson-bom.version>2.21.9</jackson-bom.version>
+        <!-- Spring Boot 2.3 still uses the SnakeYAML 1.x API. -->
+        <snakeyaml.version>1.33</snakeyaml.version>
         <citymate.test.reports>${project.build.directory}/surefire-reports</citymate.test.reports>
     </properties>
     <dependencies>

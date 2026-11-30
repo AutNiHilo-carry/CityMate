@@ -1,5 +1,7 @@
 # Phase 6I：订单已提交，消费位点未推进时的重投去重
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 2026-11-08 隔离实测通过。运行 ID：`5019deecf9c34848a6ca35c64f3a0e18`。正式 Java 8 可执行 JAR，无源码挂载、测试 JVM 或生产故障开关。真实 RocketMQ 5.3.2、AOF always；沿用现有业务逻辑。
 
 ## 要回答的问题
@@ -42,9 +44,9 @@ python scripts/test-commit-ack-loss.py
 仅使用 `citymate-ack-p6`、端口 18090 和 `hmdp_optimization_test`。脚本拒绝已有同名环境；不要把断网、锁表或诊断读操作复制到业务环境。
 
 - [验证汇总](phase6-commit-ack-verification.json)
-- [完整阶段证据](commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/980901-evidence.json)
-- [运行结果](commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/application.json)
-- [JAR 核验](commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/artifact.json)、[真实运行方式](commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/runtime.json)
+- 完整阶段证据（本地归档：`docs/commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/980901-evidence.json`）
+- 运行结果（本地归档：`docs/commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/application.json`）
+- JAR 核验（本地归档：`docs/commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/artifact.json`）、真实运行方式（本地归档：`docs/commit-ack-recoveries/5019deecf9c34848a6ca35c64f3a0e18/runtime.json`）
 - [此前库存更新后的事务回滚](PHASE6_TRANSACTION_CRASH.md)
 
 5 项 Python 诊断检查通过，Java 8 打包与 Checkstyle 通过；本轮没有重复跑整套 Java 回归。Java/Lua 及 Phase 6E 留存哈希一致，Phase 6B 两份主基线逐字节保留。专用容器、卷和运行镜像已清理，业务环境未更新，未 push。

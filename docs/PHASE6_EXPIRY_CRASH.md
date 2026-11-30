@@ -1,5 +1,7 @@
 # Phase 6J：关单已提交、Redis 库存尚未归还时的进程恢复
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 验证日期：2026-11-08。运行 ID：`bba0ac72db424a3c88ce50612bc1e3da`。本轮真实隔离实验通过，生产业务代码和 Lua 未改。
 
 ## 场景与责任
@@ -38,9 +40,9 @@ python scripts/test-expiry-crash.py
 专用 Compose 项目 `citymate-expiry-p6`，HTTP 端口 18091，数据库 `hmdp_optimization_test`。拒绝已有同名环境与端口占用。脚本和故障步骤只用于隔离测试。
 
 - [验证汇总](phase6-expiry-crash-verification.json)
-- [分阶段原始证据](expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/981001-evidence.json)
-- [完整运行结果](expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/application.json)
-- [JAR 核验](expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/artifact.json)、[实际运行方式](expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/runtime.json)
+- 分阶段原始证据（本地归档：`docs/expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/981001-evidence.json`）
+- 完整运行结果（本地归档：`docs/expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/application.json`）
+- JAR 核验（本地归档：`docs/expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/artifact.json`）、实际运行方式（本地归档：`docs/expiry-recoveries/bba0ac72db424a3c88ce50612bc1e3da/runtime.json`）
 - [已有超时关单实现与回归](PHASE5_ORDER_EXPIRY.md)
 
 Java/Lua 与既有留存哈希一致，Phase 6B 两份主基线逐字节保留。专用容器、卷与运行镜像已清理，业务环境未更新，未 push。

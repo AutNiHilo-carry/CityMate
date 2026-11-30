@@ -1,5 +1,7 @@
 # Phase 6F：独立可执行 JAR 的交易复测
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 2026-11-08。运行编号 `b383f4f8993b457e8723615136d34ac9`。本轮只新增打包/复测工具并扩展负载器参数，没有再改业务 Java、Lua 或持久化策略。
 
 ## 测的是什么
@@ -50,9 +52,9 @@ python scripts/test-packaged-profile.py
 脚本仅使用 citymate-jar-p6 专用项目与 18087 端口，拒绝已有同名环境和端口占用。应用镜像只复制已验证 JAR。默认结束后清理专用容器、卷和唯一运行标签的镜像，保留 target 内的构建产物与日志。不要向其填入业务数据库地址。
 
 - [验证汇总](phase6-packaged-profile-verification.json)
-- [交易样本与对账](packaged-profiles/b383f4f8993b457e8723615136d34ac9/application.json)
-- [资源观测](packaged-profiles/b383f4f8993b457e8723615136d34ac9/observations.json)
-- [JAR 与资源核验](packaged-profiles/b383f4f8993b457e8723615136d34ac9/artifact.json)
-- [实际运行方式](packaged-profiles/b383f4f8993b457e8723615136d34ac9/runtime.json)
+- 交易样本与对账（本地归档：`docs/packaged-profiles/b383f4f8993b457e8723615136d34ac9/application.json`）
+- 资源观测（本地归档：`docs/packaged-profiles/b383f4f8993b457e8723615136d34ac9/observations.json`）
+- JAR 与资源核验（本地归档：`docs/packaged-profiles/b383f4f8993b457e8723615136d34ac9/artifact.json`）
+- 实际运行方式（本地归档：`docs/packaged-profiles/b383f4f8993b457e8723615136d34ac9/runtime.json`）
 
 已有主基线文件未覆盖，业务数据库与运行容器未更新，代码未 push。下一步是专用环境中的真实进程终止、重启恢复与同一订单的幂等对账；暂不扩展 Agent 功能。

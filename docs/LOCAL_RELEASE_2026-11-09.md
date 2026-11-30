@@ -1,5 +1,7 @@
 # 审计修复应用到本地运行环境
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 本页是较早的审计修复发布记录。后续同日已更新为 [Phase 7 单 Agent 只读查询版](PHASE7_READ_ONLY_AGENT.md)，当前包与部署证据以该阶段为准。
 
 日期：2026-11-09。运行 ID：`b8bc543411634b2fa3db346dda1766d3`。新 JAR 已替换本地预构建包，Java 容器已重建并健康运行，网页和 API 可访问。
@@ -30,9 +32,9 @@
 - [体验验证](http://127.0.0.1:8080/experience.html)
 - [助手页面](http://127.0.0.1:8080/assistant.html)
 - [机器汇总](local-release-verification.json)
-- [资源核验](local-releases/b8bc543411634b2fa3db346dda1766d3/artifact.json)
-- [部署记录](local-releases/b8bc543411634b2fa3db346dda1766d3/deployment.json)
-- [17 项 HTTP 结果](local-releases/b8bc543411634b2fa3db346dda1766d3/smoke.json)
+- 资源核验（本地归档：`docs/local-releases/b8bc543411634b2fa3db346dda1766d3/artifact.json`）
+- 部署记录（本地归档：`docs/local-releases/b8bc543411634b2fa3db346dda1766d3/deployment.json`）
+- 17 项 HTTP 结果（本地归档：`docs/local-releases/b8bc543411634b2fa3db346dda1766d3/smoke.json`）
 - [本次所应用的审计修复](LOGIC_AUDIT_2026-11-09.md)
 
 ## 下次怎样更新

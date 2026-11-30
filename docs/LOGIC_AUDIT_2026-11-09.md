@@ -1,5 +1,7 @@
 # CityMate 逻辑审计与修复（2026-11-09）
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 本轮完成跨模块检查并修复 **6 类问题**。最终基础组 **161 项**、真实中间件组 **13 项**，共 **174 个不重复后端用例**通过，失败/错误/跳过均为 0；前端 18 项测试与语法检查通过。范围是选定回归和人工逻辑检查，不是全项目无漏洞证明。
 
 ## 发现与修复（按影响排序）
@@ -66,9 +68,9 @@ MetricsAccessFilter 原先判断 servletPath/原始 URI 是否以 /actuator/ 开
 最终基础运行：`a56e0315f3f14dfeb09d69147237f7bf`；真实中间件运行：`db9ac0c04fb74180b115c9d56281abdb`。各组用例名称集合不相交；计数不叠加失败尝试或此前历史回归。
 
 - [机器可读汇总](logic-audit-verification.json)
-- [基础组统计](logic-audits/2026-11-09/a56e0315f3f14dfeb09d69147237f7bf/suites.json)
-- [中间件组统计](logic-audits/2026-11-09/db9ac0c04fb74180b115c9d56281abdb/suites.json)
-- [修复前失败断言](logic-audits/2026-11-09/reproductions.json)
+- 基础组统计（本地归档：`docs/logic-audits/2026-11-09/a56e0315f3f14dfeb09d69147237f7bf/suites.json`）
+- 中间件组统计（本地归档：`docs/logic-audits/2026-11-09/db9ac0c04fb74180b115c9d56281abdb/suites.json`）
+- 修复前失败断言（本地归档：`docs/logic-audits/2026-11-09/reproductions.json`）
 
 JUnit 断言与时间已归档；完整调试日志和测试生成文档保留在 target/logic-audit，不覆盖历史根 docs。一次编译期重载错误、一次 Windows/Linux 换行错误、一次主动终止的慢挂载运行、一次 Kafka 用例分组错误均不计为最终通过；详见汇总 unsuccessfulAttempts。前端首次 npm.ps1 被本机执行策略拦截，随后使用 npm.cmd 完成检查，未修改执行策略。
 

@@ -1,5 +1,7 @@
 # Phase 6G：真实应用进程终止、重启与幂等恢复
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 2026-11-08。最终完整运行 `ce0e441eec1e43c9ae74307d8d9ce291`。对不含测试探针的独立 JAR，在两个外部可控窗口执行 SIGKILL，再启动同一容器与镜像，观察原任务自动恢复。本轮没有改 Java/Lua，没有添加生产故障开关。
 
 ## 本次通过的两项
@@ -63,10 +65,10 @@ python scripts/test-process-recovery.py
 脚本仅使用专用项目与 18088 端口，拒绝已有同名环境及端口占用。不要把诊断表锁步骤复制到业务数据库。
 
 - [最终验证汇总](phase6-process-recovery-verification.json)
-- [完整故障记录](process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/application.json)
-- [Stream 窗口证据](process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/980701-evidence.json)
-- [持久交接窗口证据](process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/980702-evidence.json)
-- [JAR 资源核验](process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/artifact.json)、[初始运行方式](process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/runtime.json)
-- [首轮部分记录](process-recovery-attempts/9fc0ac86684a40d98680879d0632e722/attempt.json)
+- 完整故障记录（本地归档：`docs/process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/application.json`）
+- Stream 窗口证据（本地归档：`docs/process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/980701-evidence.json`）
+- 持久交接窗口证据（本地归档：`docs/process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/980702-evidence.json`）
+- JAR 资源核验（本地归档：`docs/process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/artifact.json`）、初始运行方式（本地归档：`docs/process-recoveries/ce0e441eec1e43c9ae74307d8d9ce291/runtime.json`）
+- 首轮部分记录（本地归档：`docs/process-recovery-attempts/9fc0ac86684a40d98680879d0632e722/attempt.json`）
 
 下一步可进一步定位数据库核心写入后的事务中断窗口，以及补偿、关单链路的进程中断；不以增加组件替代故障证据。

@@ -1,5 +1,7 @@
 # Phase 6D：秒杀请求分段计时与脚本 SHA 热点
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 2026-11-07。本轮完成性能诊断，未修改生产业务逻辑，未宣称优化收益。
 
 ## 结论与数据
@@ -52,7 +54,7 @@ python scripts/analyze-request-stages.py docs/transaction-profiles/<runId>
 分析脚本拒绝覆盖已存在的摘要。服务端与客户端未逐请求关联 ID，不能拿两边不同请求的分位数相减。探针存在额外开销，样本是每并发档一批，不是最大容量或稳态 TPS。
 
 - [验证汇总](phase6-request-stage-verification.json)
-- [补测原始报告](transaction-profiles/92502feab3584c9da7b15f7264537bd3/application.json)
-- [补测阶段摘要](transaction-profiles/92502feab3584c9da7b15f7264537bd3/request-stage-summary.json)
-- [补测资源观测](transaction-profiles/92502feab3584c9da7b15f7264537bd3/observations.json)
-- [首轮阶段摘要](transaction-profiles/ff4d5136ae5c492db318208af060a643/request-stage-summary.json)
+- 补测原始报告（本地归档：`docs/transaction-profiles/92502feab3584c9da7b15f7264537bd3/application.json`）
+- 补测阶段摘要（本地归档：`docs/transaction-profiles/92502feab3584c9da7b15f7264537bd3/request-stage-summary.json`）
+- 补测资源观测（本地归档：`docs/transaction-profiles/92502feab3584c9da7b15f7264537bd3/observations.json`）
+- 首轮阶段摘要（本地归档：`docs/transaction-profiles/ff4d5136ae5c492db318208af060a643/request-stage-summary.json`）

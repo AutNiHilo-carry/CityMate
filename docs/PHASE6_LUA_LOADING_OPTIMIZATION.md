@@ -1,5 +1,7 @@
 # Phase 6E：不可变 Lua 初始化加载与优化对照
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 2026-11-07。本轮完成生产代码中的脚本加载改造、22 项选定回归，以及新跑的优化前/后两轮隔离对照。没有修改 Lua 正文或降低 Redis 持久化要求。
 
 ## 修改与行为边界
@@ -45,10 +47,10 @@ python scripts/analyze-request-stages.py docs/transaction-profiles/<runId>
 第一条只对独立 citymate-script-loading-p6 项目执行 SCRIPT FLUSH，不要把测试步骤复制到业务 Redis。第二条测当前优化版；本次优化前报告已归档，不应拿当前代码的新测量冒充旧版本。
 
 - [验证与源码/脚本摘要](phase6-lua-loading-verification.json)
-- [优化前应用报告](transaction-profiles/6ec2cde25523432e9def90390d1ae6f2/application.json)
-- [优化前分段摘要](transaction-profiles/6ec2cde25523432e9def90390d1ae6f2/request-stage-summary.json)
-- [优化后应用报告](transaction-profiles/3faa5c39ac0a4c5d9281e0996a3d79c5/application.json)
-- [优化后分段摘要](transaction-profiles/3faa5c39ac0a4c5d9281e0996a3d79c5/request-stage-summary.json)
+- 优化前应用报告（本地归档：`docs/transaction-profiles/6ec2cde25523432e9def90390d1ae6f2/application.json`）
+- 优化前分段摘要（本地归档：`docs/transaction-profiles/6ec2cde25523432e9def90390d1ae6f2/request-stage-summary.json`）
+- 优化后应用报告（本地归档：`docs/transaction-profiles/3faa5c39ac0a4c5d9281e0996a3d79c5/application.json`）
+- 优化后分段摘要（本地归档：`docs/transaction-profiles/3faa5c39ac0a4c5d9281e0996a3d79c5/request-stage-summary.json`）
 - 两个运行目录均保留独立 observations.json；历史报告未覆盖。
 
 下一步优先在正式打包 JAR 环境复核，区分开发挂载目录效应；随后做真实进程故障和恢复对账。暂不扩展 Agent 或增加中间件。

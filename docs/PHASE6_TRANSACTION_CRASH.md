@@ -1,5 +1,7 @@
 # Phase 6H：库存已更新、订单未插入时的真实进程中断
 
+标为「本地归档」的原始附件仅保留在维护者的归档中。可从项目同级的 CityMate-local-history/2026-11-30 按原相对路径查找。
+
 2026-11-08。运行 `87b77422140041e3b204e1d0a84f9417`。上一轮的订单表 WRITE 锁挡住了订单查询，本轮改为外部主键范围锁，让业务查询和库存更新先执行，仅阻塞订单 INSERT。业务 Java、Lua、配置隔离级别和持久化策略均未改。
 
 ## 结果
@@ -55,9 +57,9 @@ python scripts/test-transaction-crash.py
 只在 citymate-tx-crash-p6 专用项目与 18089 端口运行，拒绝已有同名环境或端口占用。不要将诊断锁和脏读步骤复制到业务数据库。
 
 - [验证汇总](phase6-transaction-crash-verification.json)
-- [完整事务证据](transaction-recoveries/87b77422140041e3b204e1d0a84f9417/980801-evidence.json)
-- [本轮运行结果](transaction-recoveries/87b77422140041e3b204e1d0a84f9417/application.json)
-- [打包核验](transaction-recoveries/87b77422140041e3b204e1d0a84f9417/artifact.json)、[运行方式](transaction-recoveries/87b77422140041e3b204e1d0a84f9417/runtime.json)
+- 完整事务证据（本地归档：`docs/transaction-recoveries/87b77422140041e3b204e1d0a84f9417/980801-evidence.json`）
+- 本轮运行结果（本地归档：`docs/transaction-recoveries/87b77422140041e3b204e1d0a84f9417/application.json`）
+- 打包核验（本地归档：`docs/transaction-recoveries/87b77422140041e3b204e1d0a84f9417/artifact.json`）、运行方式（本地归档：`docs/transaction-recoveries/87b77422140041e3b204e1d0a84f9417/runtime.json`）
 - [上一轮两个进程中断窗口](PHASE6_PROCESS_RECOVERY.md)
 
 至此已有三个选定应用进程中断窗口的真实证据。数据库提交后的确认边界、补偿/关单中断和基础设施故障仍是独立的待验证范围，不能从这三项推导全故障保证。

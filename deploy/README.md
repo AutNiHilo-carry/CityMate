@@ -1,6 +1,6 @@
 # 阿里云初步体验部署：2GB 轻量版
 
-适用的已确认环境：Alibaba Cloud Linux 3、x86_64、约 2GB 内存、40GB 系统盘，Docker 26.1.3 / Compose 2.27.0。目标是让体验者通过浏览器使用 CityMate。
+参考部署环境为 Alibaba Cloud Linux 3、x86_64、2GB 内存与 Docker Compose。CityMate 尚未部署到云服务器。轻量发布包已在本地隔离环境验证启动、演示登录及带引用的真实模型问答。
 
 ## 1. 这套部署运行什么
 
@@ -8,7 +8,7 @@
 
 登录、店铺/搜索、签到、社区、普通券与订单、缓存采样可以体验。秒杀需要管理员准备并发布活动，走 Redis Stream 和本地履约。持久 Outbox/Inbox 仍用于本地投影。免费券的“已领取”状态不表示真实收款，模拟支付默认关闭。
 
-这台 2GB 机器先关闭 Kafka、RocketMQ、Canal。体验页会显示对应功能未启用；不能据此宣称已验证真实消息中间件。五层缓存实现保留，具体采样命中哪一层取决于当时状态。数据库直改不再由 CDC 自动传播，演示更新请使用业务接口。
+轻量配置默认关闭 Kafka、RocketMQ 和 Canal。体验页会显示对应功能未启用。五层缓存实现保留，具体采样命中哪一层取决于当时状态。数据库直改不再由 CDC 自动传播，演示更新请使用业务接口。
 
 限额用于约束容器和 JVM，并不保证任何负载都能运行在 2GB；首次启动和实际体验后需检查内存与 OOM。当前只做小范围试用，暂无真实短信、支付或多机容灾。
 
@@ -89,26 +89,9 @@ curl -i 'http://127.0.0.1:8080/api/shop-type/list'
 
 核对外部浏览器能通过 HTTPS 访问，并确认直接从外部访问 8080 和 8081 无法连接。若上游代理导致 IP 限流汇聚到同一个地址，应在部署时只信任受控代理提供的来源信息。
 
-### 本机已遇到的容器互联问题
+### 容器之间无法通信时
 
-2026-10-11 云端首次启动时，Java 报 `No route to host`，不能连接已经健康的 Redis。实际检查发现 firewalld 正在运行，但点评的 Docker 桥接接口没有被关联到允许容器通信的 zone；iptables 的转发规则存在，firewalld 的另一组规则仍然拒绝了流量。这个错误发生在服务器内部，与阿里云是否放行公网 8080 是两个问题。
-
-本次只将点评项目自己的桥接接口加入现有 `trusted` zone，并在绑定 eth0 的 `public` zone 放行 8080。没有关闭 firewalld，也没有开放数据库宿主端口。下列命令仅适用于相同诊断结果；正常通信的服务器无需照抄：
-
-```bash
-bridge_id=$(docker network inspect hmdp-cloud_default --format '{{.Id}}')
-bridge_name="br-$(printf '%s' "$bridge_id" | cut -c1-12)"
-ip link show "$bridge_name"
-firewall-cmd --zone=trusted --add-interface="$bridge_name"
-firewall-cmd --permanent --zone=trusted --add-interface="$bridge_name"
-firewall-cmd --zone=public --add-port=8080/tcp
-firewall-cmd --permanent --zone=public --add-port=8080/tcp
-docker compose --env-file .env -f compose.yml restart java
-```
-
-`trusted` 对关联接口放行流量，所以只绑定已核对的点评桥接接口，不能把公网网卡 eth0 放进去。规则同时写入当前运行配置和永久配置，本次没有执行全局防火墙 reload。后续 `down` 会删除 Compose 网络，再次 `up` 时桥接接口可能改变，需重新核对并更新这条接口关联，移除不再使用的旧接口记录。不要把首次部署时的接口名称写死。
-
-Docker 的标准 firewalld 集成会为 Docker 桥接接口创建专用 zone。换服务器或调整 Docker 配置时，应先检查实际集成状态，再决定是否需要上述兼容处理。参考：[Docker 与 firewalld 的集成](https://docs.docker.com/engine/network/packet-filtering-firewalls/#integration-with-firewalld)。
+先查看 `docker compose ps` 和相关服务日志，确认 MySQL、Redis 已启动，Java 使用 Compose 服务名连接依赖。若报 `No route to host`，检查 Docker 桥接网络及宿主机防火墙规则。发布包的 HTTP 服务默认只绑定本机，公网入口通过独立的 HTTPS 反向代理配置。
 
 ## 6. 浏览与演示登录
 
@@ -174,19 +157,9 @@ docker compose --env-file .env -f compose.yml up -d
 
 重新编译打包后，将新包上传并更新运行文件，保留已有 .env和数据卷，再执行 `up -d --build`。这是就地升级，不是零停机滚动发布；Flyway执行结构迁移前应具备可恢复备份。
 
-## 10. 部署验收记录与最小验收清单
+## 10. 首次部署验收清单
 
-2026-10-11：当前源码 Maven package成功，Checkstyle 0违规；Compose与 Nginx语法检查通过；随机凭证生成、600权限及重复调用不覆盖已验证。部署包使用独立 `hmdp-cloud-smoke` 项目做本地启动验收：数据库自动初始化/迁移、业务数据库账号、Redis密码、代理查询、静态图片、两次缓存读取、正常验证码登录、签到及公开运维路径拒绝均通过。
-
-本地验收复用缓存 Maven/Temurin Java 8镜像执行相同 JAR。测试容器与临时数据已单独清理。
-
-2026-10-11 13:50（北京时间）：部署包上传至 `203.0.113.10` 后，SHA-256 校验通过，已解压到 `/opt/hmdp-cloud`。云端成功下载默认 `eclipse-temurin:8-jre`，完成镜像构建、MySQL 初始化、应用启动和内部防火墙修复。通过服务器本机 Nginx 入口验证了首页、体验页、优惠券页、本地图片、分类、店铺列表/详情、两次缓存读取、正常验证码登录、本人资料、签到，以及匿名和公开运维路径拒绝。MySQL、Redis、web 均 healthy；验收时运行容器没有 OOMKilled。
-
-验收按正常登录流程创建了手机号 `18800001234` 对应的普通演示用户并签到一次，没有配置管理员权限。测试不会证明完整领券、秒杀、支付流程或消息中间件链路正常，也没有进行浏览器视觉验收或并发压测。
-
-首次公网检查时，8080 从本地电脑两次连接均超时。用户在阿里云安全组添加并保存入方向 TCP 8080 规则后，2026-10-11 已完成独立公网复测：首页、体验页、优惠券页、本地图片均 HTTP 200；健康状态 UP，分类、店铺列表/详情、缓存观察和功能开关接口成功；匿名本人资料请求 401，公开运维和 Prometheus 路径 404。网站现在可以通过公网地址访问。详细记录见 [云端部署验收](../docs/cloud-deployment-verification.json)。
-
-以下是后续核对清单，已通过的部署检查无需反复重做，业务场景需要另行验证：
+本地轻量包已通过空库启动、演示账号登录、知识检索与引用回查。首次云端部署时，使用实际发布包重新检查以下项目。
 
 - 首页返回真实店铺；图片成功加载。
 - 代理分类接口 success=true；Java与数据库未公开宿主端口。
@@ -197,4 +170,4 @@ docker compose --env-file .env -f compose.yml up -d
 - 专用管理员配置有效，普通访客不能执行管理操作。
 - 外部电脑访问成功，内存与容器运行稳定，没有 OOM重启。
 
-上述记录为当时的部署验收。当前版本对外分享前需重新核对 HTTPS 入口。领券、秒杀、支付和管理员操作等业务场景仍需按对应章节另行验证；本次部署验收不代表所有业务回归通过。
+准备对外共享前，从独立浏览器验证 HTTPS 证书、页面、登录和订单权限，并记录发布包校验值、验收日期和测试范围。

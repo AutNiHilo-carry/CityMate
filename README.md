@@ -120,7 +120,7 @@ docker compose -p citymate -f dev/docker-compose.yml down
 
 ### 登录和常用配置
 
-网页登录使用演示手机号获取验证码；当前验证码从 Java 调试日志查看，输入后完成正常登录。业务请求使用原始 token 作为 `authorization` 请求头，浏览器保存于 `sessionStorage.token`。
+本地开发 Compose 启用演示验证码，可从 Java 调试日志查看并完成登录。轻量部署默认关闭验证码登录。业务请求使用原始 token 作为 `authorization` 请求头，浏览器保存于 `sessionStorage.token`。
 
 | Compose 变量 | 默认值 | 用途 |
 | --- | --- | --- |

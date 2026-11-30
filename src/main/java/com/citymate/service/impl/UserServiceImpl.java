@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpSession;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.connection.BitFieldSubCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -54,11 +55,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
   @Resource
   private RateLimiter rateLimiter;
 
+  @Value("${citymate.auth.demo-code-enabled:false}")
+  private boolean demoCodeEnabled;
+
   private static final DefaultRedisScript<Long> CONSUME_CODE =
       RedisScripts.number("consume-code.lua");
 
   @Override
   public Result sendCode(String phone, HttpSession session) {
+    if (!demoCodeEnabled) {
+      return Result.fail("当前环境未启用验证码登录");
+    }
     // 1.校验手机号
     if (RegexUtils.isPhoneInvalid(phone)) {
       // 2.如果不符合，返回错误信息
@@ -70,19 +77,21 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     // 3.符合，生成验证码
     String code = RandomUtil.randomNumbers(6);
 
-    // 4.保存验证码到 session
+    // 验证码在 Redis 中短期保存，登录时只允许消费一次。
     stringRedisTemplate
         .opsForValue()
         .set(LOGIN_CODE_KEY + phone, code, LOGIN_CODE_TTL, TimeUnit.MINUTES);
 
-    // 5.发送验证码
-    log.debug("发送短信验证码成功，验证码：{}", code);
+    log.debug("演示登录验证码：{}", code);
     // 返回ok
     return Result.ok();
   }
 
   @Override
   public Result login(LoginFormDTO loginForm, HttpSession session) {
+    if (!demoCodeEnabled) {
+      return Result.fail("当前环境未启用验证码登录");
+    }
     // 1.校验手机号
     String phone = loginForm.getPhone();
     if (RegexUtils.isPhoneInvalid(phone)) {

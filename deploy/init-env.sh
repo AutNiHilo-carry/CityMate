@@ -37,6 +37,10 @@ printf '%s\n' \
   "HMDP_REDIS_PASSWORD=$redis_password" \
   "HMDP_MONITOR_TOKEN=$monitor_token" \
   'HMDP_ADMIN_IDS=' \
+  'CITYMATE_AUTH_DEMO_CODE_ENABLED=false' \
+  'CITYMATE_AI_ENABLED=false' \
+  'DEEPSEEK_API_KEY=' \
+  'DEEPSEEK_MODEL=deepseek-flash' \
   'HMDP_PAYMENT_MOCK_ENABLED=false' > "$temporary_env"
 
 # Publish the complete file without replacing a configuration created concurrently.

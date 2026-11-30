@@ -93,6 +93,10 @@ services:
       HMDP_MONITOR_TOKEN: ${HMDP_MONITOR_TOKEN:?Run init-env.sh first}
       HMDP_UPLOAD_DIR: /uploads
       CITYMATE_CATALOG_ADMIN_IDS: ${HMDP_ADMIN_IDS:-}
+      CITYMATE_AUTH_DEMO_CODE_ENABLED: ${CITYMATE_AUTH_DEMO_CODE_ENABLED:-false}
+      CITYMATE_AI_ENABLED: ${CITYMATE_AI_ENABLED:-false}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
       CITYMATE_PAYMENT_MOCK_ENABLED: ${HMDP_PAYMENT_MOCK_ENABLED:-false}
     ports:
       - '127.0.0.1:8081:8081'
@@ -113,7 +117,7 @@ services:
     mem_limit: 64m
     logging: *logging
     ports:
-      - '0.0.0.0:${HMDP_WEB_PORT:-8080}:80'
+      - '127.0.0.1:${HMDP_WEB_PORT:-8080}:80'
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
       - uploads:/usr/share/nginx/citymate-images:ro

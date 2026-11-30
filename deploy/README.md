@@ -81,30 +81,13 @@ curl -i 'http://127.0.0.1:8080/api/shop-type/list'
 
 `image-init` 的 Exited(0) 表示种子图片初始化完成。默认包里的种子目录为空，服务仍可正常启动。已提供的种子图片会复制到 `uploads` 卷中，保留同路径的现有图片。用户上传也保存在独立于发布包的 `uploads` 持久卷中，升级时复用该卷。web 的健康检查经过 `/api/actuator/health`，等待 Java 启动后才能 healthy。
 
-网页端口为 `0.0.0.0:8080`；Java 8081 仅绑定服务器本机；MySQL、Redis、Memcache不发布宿主端口。公网访问通过 Nginx，管理运维 `/api/ops/` 和 Prometheus 路由不在该入口公开。Nginx 重写 X-Forwarded-For，Java按 native策略恢复访客地址，避免所有人被简单当成同一个代理 IP限流。
+网页端口为 `127.0.0.1:8080`；Java 8081 仅绑定服务器本机；MySQL、Redis、Memcache不发布宿主端口。公网访问通过 Nginx，管理运维 `/api/ops/` 和 Prometheus 路由不在该入口公开。Nginx 重写 X-Forwarded-For，Java按 native策略恢复访客地址，避免所有人被简单当成同一个代理 IP限流。
 
-## 5. 阿里云安全组开放网页端口
+## 5. HTTPS 和公网入口
 
-已提供的安全组是 `sg-EXAMPLE`，之前的入方向规则没有网页端口。进入 ECS 实例 → 安全组 → 入方向 → 添加规则：
+默认网页入口绑定服务器本机 `127.0.0.1:8080`。需要分享给外部体验者时，在宿主机或受信任的入口配置 HTTPS 反向代理，将流量转发到该回环地址。安全组开放 HTTPS 入口的 443 端口，原有直连 8080 的公网放行规则可以关闭。证书和域名由部署环境提供。
 
-| 字段 | 本次配置 |
-| --- | --- |
-| 协议 | TCP |
-| 端口范围 | 8080/8080 |
-| 授权对象 | 小范围试用填体验者公网 IP/CIDR；需要公开网页时才使用 0.0.0.0/0 |
-| 描述 | CityMate 网页体验 |
-
-不需要开放 3306、6379、11211、8081或 MQ/Kafka端口。安全组放行与服务器防火墙是两层检查；如果 firewalld已启用，需在实际生效的 zone中放行网页端口，不直接关闭整个防火墙。
-
-```bash
-# 只读判断当前防火墙状态和生效 zone
-systemctl is-active firewalld
-firewall-cmd --get-active-zones
-```
-
-Docker的端口发布与防火墙规则还取决于实际网络配置。以安全组和从外部浏览器实际访问的结果为准，不将“本机 curl成功”当成公网已开放。
-
-来源：[阿里云 Docker 部署说明](https://help.aliyun.com/zh/document_detail/2842585.html)、[Docker 端口发布](https://docs.docker.com/engine/network/port-publishing/)。
+核对外部浏览器能通过 HTTPS 访问，并确认直接从外部访问 8080 和 8081 无法连接。若上游代理导致 IP 限流汇聚到同一个地址，应在部署时只信任受控代理提供的来源信息。
 
 ### 本机已遇到的容器互联问题
 
@@ -127,23 +110,28 @@ docker compose --env-file .env -f compose.yml restart java
 
 Docker 的标准 firewalld 集成会为 Docker 桥接接口创建专用 zone。换服务器或调整 Docker 配置时，应先检查实际集成状态，再决定是否需要上述兼容处理。参考：[Docker 与 firewalld 的集成](https://docs.docker.com/engine/network/packet-filtering-firewalls/#integration-with-firewalld)。
 
-## 6. 最终访问与正常登录
+## 6. 浏览与演示登录
 
-网页：`http://203.0.113.10:8080/`。
+从服务器访问 `http://127.0.0.1:8080/`，或通过 SSH 端口转发在本地浏览器查看。同一地址下的 `/experience.html` 提供体验验证。对外分享使用已配置的 HTTPS 域名。店铺、搜索与缓存观察支持匿名浏览。
 
-体验页：`http://203.0.113.10:8080/experience.html`。
-
-先在自己的电脑浏览器打开，核对真实店铺数据、图片、筛选和缓存采样。课程店铺图片中的第三方 URL 依赖外站可用性，页面会在加载失败时显示占位图。发布包带有分类图标、种子图片回退配置和前端资源。再让一位外部体验者打开，确认安全组范围和公网链路。
-
-当前验证码不会真正发送到手机。试用者在登录页面点获取验证码后，部署者需要在服务器读取对应时段的 Java日志并提供验证码。现有调试日志不标注手机号，多人初步体验请按账号依次操作。不要公开整个日志，也不要共享自己的管理员 token。
+轻量部署默认关闭验证码登录。需要在受控环境演示时，在部署目录的 `.env` 设置 `CITYMATE_AUTH_DEMO_CODE_ENABLED=true`，执行以下命令重建 Java 容器，然后在登录页申请验证码，从日志读取。验证码两分钟内有效。演示结束后恢复为 `false` 并重建容器。
 
 ```bash
+docker compose --env-file .env -f compose.yml up -d --no-deps java
 docker compose --env-file .env -f compose.yml logs --since=2m java
 ```
 
-在两分钟内用验证码完成登录；正常登录后可看本人资料、签到、领券、订单和发布笔记。公开体验不依赖登录的部分包括店铺、搜索和缓存观察。若希望访客自行完成登录，需要后续接入短信服务或另行实现明确的演示账号流程；本部署没有偷偷加入登录绕过。
+### 可选的「问一问」演示
 
-当前 IP + HTTP入口适合有限的初步演示。正式长期分享前应配置域名与 HTTPS，保护登录凭证传输；涉及域名和服务器区域的备案要求，按阿里云当前规则另行确认。本配置未自动申请证书。
+轻量部署默认关闭 AI。需要在受控环境演示时，在部署目录的私有 `.env` 中启用服务：
+
+```dotenv
+CITYMATE_AI_ENABLED=true
+DEEPSEEK_API_KEY=<你自己的 DeepSeek API Key>
+DEEPSEEK_MODEL=deepseek-flash
+```
+
+重建 Java 容器使变量生效。用普通演示账号打开 `/assistant.html`，先问公开优惠规则并核对引用，再查店铺和优惠券。助手依赖登录，对外体验使用 HTTPS 入口。本地演示可按上一节启用验证码。API Key 只保存在运行机的 `.env`，发布包只包含空值示例。
 
 ## 7. 管理员与模拟支付
 
@@ -209,4 +197,4 @@ docker compose --env-file .env -f compose.yml up -d
 - 专用管理员配置有效，普通访客不能执行管理操作。
 - 外部电脑访问成功，内存与容器运行稳定，没有 OOM重启。
 
-服务器部署和公网入口已通过上述验收，可以分享体验链接。领券、秒杀、支付和管理员操作等业务场景仍需按对应章节另行验证；本次部署验收不代表所有业务回归通过。
+上述记录为当时的部署验收。当前版本对外分享前需重新核对 HTTPS 入口。领券、秒杀、支付和管理员操作等业务场景仍需按对应章节另行验证；本次部署验收不代表所有业务回归通过。

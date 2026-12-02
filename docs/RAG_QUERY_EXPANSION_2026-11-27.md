@@ -44,3 +44,23 @@
 `docker info` 无法连接 `dockerDesktopLinuxEngine`；`docker desktop start --timeout 20` 返回应用已运行，但 `docker desktop status` 无法取到状态，`docker desktop engine ls` 报 `dockerBackendApiServer` 管道不存在。当前上下文是 `desktop-linux`。未重置 Docker、删除卷或修改 WSL 配置。
 
 待 Docker 引擎恢复后，优先在隔离测试项目执行 `FavoriteMapperIntegrationTest` 的 3 项数据库用例，再做真实 Agent 口语查询与无答案走查，不能用这轮单元测试替代上述验收。
+
+## 2026-12-02 混合检索对照基线
+
+新增 [独立样本集](../src/test/resources/evaluation/retrieval-hybrid-holdout-v1.json)，使用另外编写的 8 条商户、券规则和平台片段，包含 9 道有答案查询和 3 道无答案查询。样本为人工构造，文档版本与候选范围固定，两种 BM25 均按同一 Top 3 口径评估。后续在既有开发集选参数，在这份样本上比较效果。
+
+| 指标 | 原始 BM25 | 词项扩展 BM25 |
+| --- | ---: | ---: |
+| Hit@3 | 7/9 | 7/9 |
+| 宏平均 Recall@3 | 77.78% | 77.78% |
+| MRR@3 | 0.7222 | 0.7222 |
+| 无答案但返回片段 | 3/3 | 3/3 |
+
+两种方法都漏掉了“小狗能否进店”和“坐代步椅怎么进店”两题。停车优惠问法命中第 2 名，第 1 名是同店另一张券的说明。无答案题返回片段只代表存在误用证据的风险，本轮没有运行生成模型或测量误答率。数据库候选过滤、过期规则与跨商户隔离仍由 KnowledgeIntegrationTest 单独覆盖，本轮未运行数据库测试。
+
+在 HEAD 3447031 的本地工作树（含本轮未提交评测文件）运行下列命令，11 项测试和 Checkstyle 通过。逐题结果写入 `target/surefire-reports/retrieval-evaluation.json`，新增 `holdoutBaseline` 与 `holdoutExpanded` 两节。
+
+```powershell
+docker compose -p citymate-retrieval-eval -f dev/docker-compose.test.yml run --rm --no-deps test mvn -B '-Dtest=KnowledgeRetrievalEvaluationTest,KnowledgeQueryTermsTest,KnowledgeUnitTest' test
+docker compose -p citymate-retrieval-eval -f dev/docker-compose.test.yml down -v
+```

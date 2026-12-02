@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "scope": "Synthetic holdout with a separate corpus. Ranking only over frozen, eligible candidates.",
+  "documents": [
+    {
+      "id": 101,
+      "sourceKey": "shop.green-courtyard.parking",
+      "version": 1,
+      "title": "青庭小馆停车说明",
+      "content": "车辆可停在园区地下 B2 层。离店前在收银台登记车牌，可抵扣两小时停车费。"
+    },
+    {
+      "id": 102,
+      "sourceKey": "shop.green-courtyard.pets",
+      "version": 1,
+      "title": "青庭小馆宠物政策",
+      "content": "仅室外露台允许携带宠物，入座期间须系牵引绳。室内用餐区禁止宠物进入。"
+    },
+    {
+      "id": 103,
+      "sourceKey": "shop.riverside.hotpot.hours",
+      "version": 1,
+      "title": "江畔火锅营业时间",
+      "content": "周一至周日营业至晚间二十二点。厨房在二十一点三十分停止接单。"
+    },
+    {
+      "id": 104,
+      "sourceKey": "shop.riverside.hotpot.access",
+      "version": 1,
+      "title": "江畔火锅无障碍通行",
+      "content": "正门有台阶，从商场西门进入可搭乘电梯直达二楼。店内通道可供轮椅通过。"
+    },
+    {
+      "id": 105,
+      "sourceKey": "voucher.riverside.lunch",
+      "version": 3,
+      "title": "江畔火锅工作日午市券",
+      "content": "限周一至周五十一点至十四点使用，法定节假日不可用。同桌最多使用一张，优惠不得叠加。"
+    },
+    {
+      "id": 106,
+      "sourceKey": "voucher.green-courtyard.afternoon",
+      "version": 2,
+      "title": "青庭小馆下午茶券",
+      "content": "周末可以使用，限十五点至十七点到店。每张券包含双人茶点一份。"
+    },
+    {
+      "id": 107,
+      "sourceKey": "platform.voucher.redemption",
+      "version": 1,
+      "title": "平台券码核销说明",
+      "content": "请在本人订单内打开券码，到店出示给商家扫码核销。使用后可以在订单详情查看核销时间。"
+    },
+    {
+      "id": 108,
+      "sourceKey": "platform.voucher.seckill",
+      "version": 1,
+      "title": "平台秒杀受理说明",
+      "content": "获得受理编号后请查询领取进度。只有正式订单生成后，才能在本人订单看到对应记录。"
+    }
+  ],
+  "queries": [
+    {
+      "id": "h01",
+      "category": "exact",
+      "query": "园区停车在哪一层？",
+      "relevant": [
+        101
+      ]
+    },
+    {
+      "id": "h02",
+      "category": "exact",
+      "query": "券码怎么核销？",
+      "relevant": [
+        107
+      ]
+    },
+    {
+      "id": "h03",
+      "category": "paraphrase",
+      "query": "青庭吃完饭，车能白停多久？",
+      "relevant": [
+        101
+      ]
+    },
+    {
+      "id": "h04",
+      "category": "paraphrase",
+      "query": "我家小狗能跟我一起进去吃饭吗？",
+      "relevant": [
+        102
+      ]
+    },
+    {
+      "id": "h05",
+      "category": "paraphrase",
+      "query": "坐代步椅的人从哪边进去不用爬楼？",
+      "relevant": [
+        104
+      ]
+    },
+    {
+      "id": "h06",
+      "category": "negation",
+      "query": "法定节假日，江畔午市券能用吗？",
+      "relevant": [
+        105
+      ]
+    },
+    {
+      "id": "h07",
+      "category": "hard-negative",
+      "query": "青庭的下午茶券礼拜天能用吗？",
+      "relevant": [
+        106
+      ]
+    },
+    {
+      "id": "h08",
+      "category": "multi-evidence",
+      "query": "青庭能带宠物吗，顺便问一下停车规则。",
+      "relevant": [
+        101,
+        102
+      ]
+    },
+    {
+      "id": "h09",
+      "category": "paraphrase",
+      "query": "秒杀给了我个号，在哪儿看有没有抢到？",
+      "relevant": [
+        108
+      ]
+    },
+    {
+      "id": "h10",
+      "category": "unanswerable-live",
+      "query": "青庭的车库现在还有几个空车位？",
+      "relevant": []
+    },
+    {
+      "id": "h11",
+      "category": "unanswerable-policy",
+      "query": "我能把青庭下午茶券转送给朋友吗？",
+      "relevant": []
+    },
+    {
+      "id": "h12",
+      "category": "unanswerable-entity",
+      "query": "西湖电影院的停车费可以报销吗？",
+      "relevant": []
+    }
+  ]
+}

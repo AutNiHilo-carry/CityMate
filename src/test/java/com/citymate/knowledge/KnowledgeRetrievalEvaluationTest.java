@@ -22,6 +22,27 @@ class KnowledgeRetrievalEvaluationTest {
     ObjectMapper json = new ObjectMapper();
     JsonNode dataset =
         json.readTree(getClass().getResourceAsStream("/evaluation/retrieval-v1.json"));
+    List<KnowledgeChunk> corpus = readCorpus(dataset);
+    JsonNode regression =
+        json.readTree(getClass().getResourceAsStream("/evaluation/retrieval-regression-v2.json"));
+    JsonNode holdout =
+        json.readTree(
+            getClass().getResourceAsStream("/evaluation/retrieval-hybrid-holdout-v1.json"));
+    List<KnowledgeChunk> holdoutCorpus = readCorpus(holdout);
+    Map<String, Object> report = new LinkedHashMap<>();
+    report.put("developmentBaseline", evaluate(dataset, corpus, true));
+    report.put("developmentExpanded", evaluate(dataset, corpus, false));
+    report.put("additionalBaseline", evaluate(regression, corpus, true));
+    report.put("additionalExpanded", evaluate(regression, corpus, false));
+    report.put("holdoutBaseline", evaluate(holdout, holdoutCorpus, true));
+    report.put("holdoutExpanded", evaluate(holdout, holdoutCorpus, false));
+    Path output = Paths.get(System.getProperty("citymate.test.reports", "target/surefire-reports"));
+    Files.createDirectories(output);
+    json.writerWithDefaultPrettyPrinter()
+        .writeValue(output.resolve("retrieval-evaluation.json").toFile(), report);
+  }
+
+  private List<KnowledgeChunk> readCorpus(JsonNode dataset) {
     List<KnowledgeChunk> corpus = new ArrayList<>();
     for (JsonNode document : dataset.path("documents")) {
       KnowledgeChunk chunk = new KnowledgeChunk();
@@ -32,17 +53,7 @@ class KnowledgeRetrievalEvaluationTest {
       chunk.setContent(document.path("content").asText());
       corpus.add(chunk);
     }
-    JsonNode regression =
-        json.readTree(getClass().getResourceAsStream("/evaluation/retrieval-regression-v2.json"));
-    Map<String, Object> report = new LinkedHashMap<>();
-    report.put("developmentBaseline", evaluate(dataset, corpus, true));
-    report.put("developmentExpanded", evaluate(dataset, corpus, false));
-    report.put("additionalBaseline", evaluate(regression, corpus, true));
-    report.put("additionalExpanded", evaluate(regression, corpus, false));
-    Path output = Paths.get(System.getProperty("citymate.test.reports", "target/surefire-reports"));
-    Files.createDirectories(output);
-    json.writerWithDefaultPrettyPrinter()
-        .writeValue(output.resolve("retrieval-evaluation.json").toFile(), report);
+    return corpus;
   }
 
   private Map<String, Object> evaluate(

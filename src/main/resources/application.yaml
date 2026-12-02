@@ -12,6 +12,7 @@ spring:
     host: ${SPRING_REDIS_HOST:127.0.0.1}
     port: 6379
     password: ${SPRING_REDIS_PASSWORD:}
+    timeout: ${SPRING_REDIS_TIMEOUT:3s}
     lettuce:
       pool:
         max-active: 10
@@ -69,6 +70,8 @@ hmdp:
     consumer-enabled: true
     lease-seconds: 60
     relay-batch-size: 20
+    relay-delay-ms: 1000
+    relay-workers: 1 # 1 串行，2 为 RocketMQ 投递启用第二路
     send-timeout-ms: 3000
   monitor-token: ${HMDP_MONITOR_TOKEN:}
   cache:

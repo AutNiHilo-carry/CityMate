@@ -45,6 +45,25 @@ def inspect_app(helper):
         startedAt=raw['State']['StartedAt'],finishedAt=raw['State']['FinishedAt'])
 
 
+def inspect_component(helper,container,service):
+    raw=json.loads(helper.command(['docker','inspect',container],text=True).stdout)[0]
+    labels=raw['Config']['Labels']
+    assert labels['com.docker.compose.project']==PROJECT
+    assert labels['com.docker.compose.service']==service
+    state=raw['State']
+    return dict(containerId=raw['Id'],state=state['Status'],
+        health=state.get('Health',{}).get('Status'),startedAt=state['StartedAt'],
+        finishedAt=state['FinishedAt'],exitCode=state['ExitCode'])
+
+
+def assert_same_app(helper,old):
+    current=inspect_app(helper)
+    assert current['state']=='running',current
+    for field in ('containerId','pid','startedAt'):
+        assert current[field]==old[field],(old,current)
+    return current
+
+
 def request(port,method,path,token):
     connection=http.client.HTTPConnection('127.0.0.1',port,timeout=15)
     try:

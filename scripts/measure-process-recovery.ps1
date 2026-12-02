@@ -1,5 +1,17 @@
-param([switch]$KeepEnvironment)
+param(
+  [switch]$KeepEnvironment,
+  [switch]$ParallelRelay,
+  [switch]$ParallelRelayAckGap,
+  [switch]$BrokerOutage,
+  [switch]$OutboxAlert,
+  [switch]$RedisOutage,
+  [switch]$MysqlOutage,
+  [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedJarSha256
+)
 $ErrorActionPreference = 'Stop'
+$faultModes = @($ParallelRelay, $ParallelRelayAckGap, $BrokerOutage, $RedisOutage, $MysqlOutage) | Where-Object { $_ }
+if (@($faultModes).Count -gt 1) { throw 'Choose one fault window.' }
+if ($OutboxAlert -and -not $BrokerOutage) { throw 'OutboxAlert requires BrokerOutage.' }
 $projectDir = Split-Path $PSScriptRoot -Parent
 $runId = [Guid]::NewGuid().ToString('N')
 $exchange = Join-Path $projectDir ('target/crash-profile/' + $runId)
@@ -15,30 +27,47 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Docker engine unavailable.' }
   $existing = @(& docker ps -aq --filter 'label=com.docker.compose.project=citymate-crash-p6')
   if ($LASTEXITCODE -ne 0 -or $existing.Count -gt 0) { throw 'Inspect existing dedicated JAR profile environment first.' }
-  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,18088)
-  try { $listener.Start() } finally { $listener.Stop() }
+  $ports = @(18088)
+  if ($OutboxAlert) { $ports += @(18089,18090) }
+  foreach ($portNumber in $ports) {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$portNumber)
+    try { $listener.Start() } finally { $listener.Stop() }
+  }
   New-Item -ItemType Directory -Path $exchange -Force | Out-Null
   $started = $true
-  $buildLog = Join-Path $exchange 'build.log'
-  $previous = $ErrorActionPreference
-  try {
-    $ErrorActionPreference = 'Continue'
-    & docker @composeArgs run --rm --no-deps test mvn -B '-DskipTests' package *> $buildLog
-    $buildExit = $LASTEXITCODE
-  } finally { $ErrorActionPreference = $previous }
-  Get-Content -LiteralPath $buildLog -Tail 12
-  if ($buildExit -ne 0) { throw 'Executable JAR build failed.' }
+  if ($ExpectedJarSha256) {
+    $jar = Join-Path $projectDir 'target/citymate-0.0.1-SNAPSHOT.jar'
+    if ((Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash -ne $ExpectedJarSha256) {
+      throw 'Existing JAR does not match the requested SHA-256.'
+    }
+  } else {
+    $buildLog = Join-Path $exchange 'build.log'
+    $previous = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = 'Continue'
+      & docker @composeArgs run --rm --no-deps test mvn -B '-DskipTests' package *> $buildLog
+      $buildExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previous }
+    Get-Content -LiteralPath $buildLog -Tail 12
+    if ($buildExit -ne 0) { throw 'Executable JAR build failed.' }
+  }
   & python (Join-Path $PSScriptRoot 'prepare-packaged-profile.py') $exchange $runId
   if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed.' }
   & docker build -t $imageTag (Join-Path $exchange 'image')
   if ($LASTEXITCODE -ne 0) { throw 'Runtime image build failed.' }
   $imageBuilt = $true
+  $relayCommand = ''
+  if ($ParallelRelay -or $ParallelRelayAckGap -or $BrokerOutage -or $RedisOutage -or $MysqlOutage) {
+    $relayCommand = "    command: ['--hmdp.mq.relay-workers=2', '--hmdp.mq.relay-batch-size=40', '--hmdp.mq.relay-delay-ms=200', '--hmdp.mq.lease-seconds=30']`n"
+  }
+  $consumerEnabled = 'true'
+  if ($ParallelRelayAckGap) { $consumerEnabled = 'false' }
   $override = @"
 services:
   app:
     image: $imageTag
     container_name: $app
-    ports: ['127.0.0.1:18088:8081']
+${relayCommand}    ports: ['127.0.0.1:18088:8081']
     environment:
       SPRING_DATASOURCE_URL: 'jdbc:mysql://mysql:3306/hmdp_optimization_test?useSSL=false&serverTimezone=UTC&characterEncoding=utf8'
       SPRING_DATASOURCE_USERNAME: root
@@ -51,6 +80,7 @@ services:
       HMDP_MEMCACHE_TIMEOUT_MS: '1000'
       HMDP_MQ_ENABLED: 'true'
       HMDP_MQ_SECKILL_ENABLED: 'true'
+      HMDP_MQ_CONSUMER_ENABLED: '$consumerEnabled'
       HMDP_MQ_NAMESERVER: 'mq-nameserver:9876'
       HMDP_MQ_GROUP_PREFIX: citymate-crash-p6
       HMDP_CDC_ENABLED: 'false'
@@ -61,6 +91,27 @@ services:
       HMDP_MONITOR_TOKEN: p6-profile-local-only
       LOGGING_LEVEL_COM_HMDP: info
 "@
+  if ($OutboxAlert) {
+    $override += "`n" + @'
+    networks:
+      default:
+        aliases: [java]
+  prometheus:
+    image: quay.io/prometheus/prometheus:v2.55.1
+    entrypoint: [/bin/sh, /etc/prometheus/start.sh]
+    environment:
+      HMDP_MONITOR_TOKEN: p6-profile-local-only
+    ports: ['127.0.0.1:18089:9090']
+    volumes:
+      - ./monitoring:/etc/prometheus:ro
+  alertmanager:
+    image: quay.io/prometheus/alertmanager:v0.27.0
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager]
+    ports: ['127.0.0.1:18090:9093']
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+'@
+  }
   $overridePath = Join-Path $exchange 'compose.runtime.yml'
   [IO.File]::WriteAllText($overridePath,$override,(New-Object Text.UTF8Encoding($false)))
   $composeArgs += @('-f',$overridePath)
@@ -82,6 +133,10 @@ services:
     Start-Sleep -Seconds 2
   }
   if (-not $healthy) { throw 'Packaged application did not become healthy.' }
+  if ($OutboxAlert) {
+    & docker @composeArgs up -d --no-deps prometheus alertmanager
+    if ($LASTEXITCODE -ne 0) { throw 'Isolated monitoring services did not start.' }
+  }
   $raw = & docker inspect $app
   if ($LASTEXITCODE -ne 0) { throw 'Cannot verify runtime container.' }
   $runtime = @($raw | ConvertFrom-Json)[0]
@@ -92,13 +147,49 @@ services:
   if ($LASTEXITCODE -ne 0) { throw 'Cannot read runtime JVM version.' }
   $runtimeMeta = @{ runId=$runId; imageId=$runtime.Image; runtimePath=$runtime.Path; runtimeArgs=$runtime.Args; bindMountCount=0; javaVersion=($jvmText | Out-String).Trim(); appHasTestJvm=$false; appHasMavenParent=$false }
   [IO.File]::WriteAllText((Join-Path $exchange 'runtime.json'),($runtimeMeta | ConvertTo-Json -Depth 6),(New-Object Text.UTF8Encoding($false)))
-  & python (Join-Path $PSScriptRoot 'verify-process-recovery.py') --work-dir $exchange --run-id $runId --port 18088
+  $driver = 'verify-process-recovery.py'
+  $expectedMode = 'packaged-jar-process-recovery'
+  $expectedCases = 2
+  $evidenceFiles = @('980701-evidence.json','980702-evidence.json')
+  if ($ParallelRelay) {
+    $driver = 'verify-parallel-relay-crash.py'
+    $expectedMode = 'packaged-jar-parallel-relay-recovery'
+    $expectedCases = 1
+    $evidenceFiles = @()
+  }
+  if ($ParallelRelayAckGap) {
+    $driver = 'verify-parallel-relay-ack-gap.py'
+    $expectedMode = 'packaged-jar-parallel-relay-ack-gap'
+    $expectedCases = 1
+    $evidenceFiles = @()
+  }
+  if ($BrokerOutage) {
+    $driver = 'verify-broker-outage.py'
+    $expectedMode = 'packaged-jar-broker-outage'
+    $expectedCases = 1
+    $evidenceFiles = @()
+  }
+  if ($RedisOutage) {
+    $driver = 'verify-redis-outage.py'
+    $expectedMode = 'packaged-jar-redis-outage'
+    $expectedCases = 1
+    $evidenceFiles = @()
+  }
+  if ($MysqlOutage) {
+    $driver = 'verify-mysql-outage.py'
+    $expectedMode = 'packaged-jar-mysql-outage'
+    $expectedCases = 1
+    $evidenceFiles = @()
+  }
+  $driverArgs = @('--work-dir',$exchange,'--run-id',$runId,'--port','18088')
+  if ($OutboxAlert) { $driverArgs += '--verify-alerts' }
+  & python (Join-Path $PSScriptRoot $driver) @driverArgs
   if ($LASTEXITCODE -ne 0) { throw 'Packaged application reconciliation failed.' }
   $report = Get-Content -LiteralPath (Join-Path $exchange 'application.json') -Raw | ConvertFrom-Json
-  if (-not $report.passed -or $report.runId -ne $runId -or $report.cases.Count -ne 2 -or $report.executionMode -ne 'packaged-jar-process-recovery') { throw 'Missing or stale packaged profile report.' }
+  if (-not $report.passed -or $report.runId -ne $runId -or $report.cases.Count -ne $expectedCases -or $report.executionMode -ne $expectedMode) { throw 'Missing or stale packaged profile report.' }
   $archive = Join-Path $projectDir ('target/verification/process-recoveries/' + $runId)
   New-Item -ItemType Directory -Path $archive | Out-Null
-  foreach ($file in @('application.json','980701-evidence.json','980702-evidence.json','artifact.json','runtime.json')) {
+  foreach ($file in (@('application.json','artifact.json','runtime.json') + $evidenceFiles)) {
     Copy-Item -LiteralPath (Join-Path $exchange $file) -Destination (Join-Path $archive $file)
   }
   $last = @{runId=$runId;archive=$archive}

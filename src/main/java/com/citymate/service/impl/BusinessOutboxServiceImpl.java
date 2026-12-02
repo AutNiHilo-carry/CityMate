@@ -69,7 +69,7 @@ public class BusinessOutboxServiceImpl implements IBusinessOutboxService {
     businessOutboxMapper.insertDeadline(orderId, userId, deadline);
   }
 
-  @Scheduled(fixedDelay = 1000)
+  @Scheduled(fixedDelayString = "${hmdp.mq.relay-delay-ms:1000}")
   @Override
   public void relayOutboxBatch() {
     relay.getObject().relayOutboxBatch();

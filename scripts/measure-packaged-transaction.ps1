@@ -1,5 +1,18 @@
-param([switch]$KeepEnvironment)
+param(
+  [switch]$KeepEnvironment,
+  [switch]$Sustained,
+  [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedJarSha256,
+  [ValidateRange(1,100)][int]$RelayBatchSize,
+  [ValidateRange(30,180)][int]$PeakSeconds = 30,
+  [switch]$CapacityWindow,
+  [ValidateSet(8,12)][int]$CapacityRate,
+  [ValidateRange(1,60000)][int]$RelayDelayMs,
+  [ValidateSet(1,2)][int]$RelayWorkers
+)
 $ErrorActionPreference = 'Stop'
+if ($PeakSeconds -ne 30 -and -not $Sustained) { throw 'PeakSeconds requires Sustained mode.' }
+if ($CapacityWindow -and $Sustained) { throw 'Choose either CapacityWindow or Sustained mode.' }
+if ($PSBoundParameters.ContainsKey('CapacityRate') -and -not $CapacityWindow) { throw 'CapacityRate requires CapacityWindow mode.' }
 $projectDir = Split-Path $PSScriptRoot -Parent
 $runId = [Guid]::NewGuid().ToString('N')
 $exchange = Join-Path $projectDir ('target/jar-profile/' + $runId)
@@ -19,26 +32,48 @@ try {
   try { $listener.Start() } finally { $listener.Stop() }
   New-Item -ItemType Directory -Path $exchange -Force | Out-Null
   $started = $true
-  $buildLog = Join-Path $exchange 'build.log'
-  $previous = $ErrorActionPreference
-  try {
-    $ErrorActionPreference = 'Continue'
-    & docker @composeArgs run --rm --no-deps test mvn -B '-DskipTests' package *> $buildLog
-    $buildExit = $LASTEXITCODE
-  } finally { $ErrorActionPreference = $previous }
-  Get-Content -LiteralPath $buildLog -Tail 12
-  if ($buildExit -ne 0) { throw 'Executable JAR build failed.' }
+  if ($ExpectedJarSha256) {
+    $jar = Join-Path $projectDir 'target/citymate-0.0.1-SNAPSHOT.jar'
+    if ((Get-FileHash -LiteralPath $jar -Algorithm SHA256).Hash -ne $ExpectedJarSha256) {
+      throw 'Existing JAR does not match the requested SHA-256.'
+    }
+    Write-Output "Reusing verified JAR $ExpectedJarSha256"
+  } else {
+    $buildLog = Join-Path $exchange 'build.log'
+    $previous = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = 'Continue'
+      & docker @composeArgs run --rm --no-deps test mvn -B '-DskipTests' package *> $buildLog
+      $buildExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previous }
+    Get-Content -LiteralPath $buildLog -Tail 12
+    if ($buildExit -ne 0) { throw 'Executable JAR build failed.' }
+  }
   & python (Join-Path $PSScriptRoot 'prepare-packaged-profile.py') $exchange $runId
   if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed.' }
   & docker build -t $imageTag (Join-Path $exchange 'image')
   if ($LASTEXITCODE -ne 0) { throw 'Runtime image build failed.' }
   $imageBuilt = $true
+  $relayArgs = @()
+  $relayCommand = ''
+  if ($PSBoundParameters.ContainsKey('RelayBatchSize')) {
+    $relayArgs += "--hmdp.mq.relay-batch-size=$RelayBatchSize"
+  }
+  if ($PSBoundParameters.ContainsKey('RelayDelayMs')) {
+    $relayArgs += "--hmdp.mq.relay-delay-ms=$RelayDelayMs"
+  }
+  if ($PSBoundParameters.ContainsKey('RelayWorkers')) {
+    $relayArgs += "--hmdp.mq.relay-workers=$RelayWorkers"
+  }
+  if ($relayArgs.Count) {
+    $relayCommand = "    command: [" + (($relayArgs | ForEach-Object { "'$_'" }) -join ', ') + "]`n"
+  }
   $override = @"
 services:
   app:
     image: $imageTag
     container_name: $app
-    ports: ['127.0.0.1:18087:8081']
+${relayCommand}    ports: ['127.0.0.1:18087:8081']
     environment:
       SPRING_DATASOURCE_URL: 'jdbc:mysql://mysql:3306/hmdp_optimization_test?useSSL=false&serverTimezone=UTC&characterEncoding=utf8'
       SPRING_DATASOURCE_USERNAME: root
@@ -86,16 +121,29 @@ services:
   if ($LASTEXITCODE -ne 0) { throw 'Cannot verify runtime container.' }
   $runtime = @($raw | ConvertFrom-Json)[0]
   if ($runtime.Path -ne 'java' -or $runtime.Args -notcontains '-jar') { throw 'Runtime is not a standalone java -jar process.' }
+  foreach ($relayArg in $relayArgs) {
+    if ($runtime.Args -notcontains $relayArg) { throw "Missing runtime argument $relayArg." }
+  }
   $bindMounts = @($runtime.Mounts | Where-Object { $_.Type -eq 'bind' })
   if ($bindMounts.Count -ne 0) { throw 'Runtime unexpectedly mounts host files.' }
   $jvmText = & docker exec $app sh -c 'java -version 2>&1'
   if ($LASTEXITCODE -ne 0) { throw 'Cannot read runtime JVM version.' }
   $runtimeMeta = @{ runId=$runId; imageId=$runtime.Image; runtimePath=$runtime.Path; runtimeArgs=$runtime.Args; bindMountCount=0; javaVersion=($jvmText | Out-String).Trim(); appHasTestJvm=$false; appHasMavenParent=$false }
+  if ($PSBoundParameters.ContainsKey('RelayBatchSize')) { $runtimeMeta.relayBatchSizeOverride = $RelayBatchSize }
+  if ($PSBoundParameters.ContainsKey('RelayDelayMs')) { $runtimeMeta.relayDelayMsOverride = $RelayDelayMs }
+  if ($PSBoundParameters.ContainsKey('RelayWorkers')) { $runtimeMeta.relayWorkersOverride = $RelayWorkers }
   [IO.File]::WriteAllText((Join-Path $exchange 'runtime.json'),($runtimeMeta | ConvertTo-Json -Depth 6),(New-Object Text.UTF8Encoding($false)))
-  & python (Join-Path $PSScriptRoot 'profile-packaged-transaction.py') --work-dir $exchange --run-id $runId --port 18087
+  $profileArgs = @('--work-dir', $exchange, '--run-id', $runId, '--port', '18087')
+  if ($Sustained) { $profileArgs += @('--sustained', '--peak-seconds', "$PeakSeconds") }
+  if ($CapacityWindow) { $profileArgs += '--capacity-window' }
+  if ($CapacityRate) { $profileArgs += @('--capacity-rate', "$CapacityRate") }
+  & python (Join-Path $PSScriptRoot 'profile-packaged-transaction.py') @profileArgs
   if ($LASTEXITCODE -ne 0) { throw 'Packaged application reconciliation failed.' }
   $report = Get-Content -LiteralPath (Join-Path $exchange 'application.json') -Raw | ConvertFrom-Json
-  if (-not $report.passed -or $report.runId -ne $runId -or $report.rounds.Count -ne 3 -or $report.executionMode -ne 'packaged-jar') { throw 'Missing or stale packaged profile report.' }
+  $expectedRounds = 3
+  if ($CapacityWindow) { $expectedRounds = 2 }
+  if ($CapacityRate) { $expectedRounds = 1 }
+  if (-not $report.passed -or $report.runId -ne $runId -or $report.rounds.Count -ne $expectedRounds -or $report.executionMode -ne 'packaged-jar') { throw 'Missing or stale packaged profile report.' }
   $archive = Join-Path $projectDir ('target/verification/packaged-profiles/' + $runId)
   New-Item -ItemType Directory -Path $archive | Out-Null
   foreach ($file in @('application.json','observations.json','artifact.json','runtime.json')) {

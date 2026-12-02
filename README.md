@@ -34,7 +34,7 @@ GitHub Actions 记录各提交的基础 CI 结果。手动启用 `reliability` �
 | 普通券幂等 | 双击重复建单与历史价格变化 | 用户锁、稳定数据库槽位、事务、订单金额与规则快照 | [订单](wiki/07-优惠券与订单生命周期.md) |
 | 异步秒杀 | 超卖、重复资格与服务中断 | Lua 入口预占、Stream pending 接管、持久预约、Outbox 交接、条件扣库存 | [秒杀](wiki/08-秒杀Lua与RedisStream.md) |
 | 精确补偿与复核 | 旧失败释放新订单资格 | 核对 userId/voucherId/orderId、FAILED 与补偿 Outbox 同事务、幂等重放、REVIEW 与只读对账 | [秒杀恢复](wiki/08-秒杀Lua与RedisStream.md) |
-| RocketMQ 可靠消息 | 提交后任务丢失、重复投递与工作者竞争 | 业务与 Outbox 同事务、租约认领、owner 条件写回、退避重投、Inbox 消费去重 | [可靠消息](wiki/09-RocketMQ可靠消息.md) |
+| RocketMQ 可靠消息 | 提交后任务丢失、重复投递与工作者竞争 | 业务与 Outbox 同事务、租约认领、owner 条件写回、退避重投、Inbox 消费去重 | [可靠消息](wiki/09-RocketMQ可靠消息.md)、[双路投递压测与恢复](docs/PHASE6_PACKAGED_JAR_PROFILE.md#outbox-双路投递性能与恢复) |
 | 延迟关单 | 未付款订单长期占用业务状态 | 普通/秒杀付费订单截止时间、条件关单、DB 回库与释放 Outbox、Redis 幂等归还、定期扫描兜底 | [订单](wiki/07-优惠券与订单生命周期.md)、[消息](wiki/09-RocketMQ可靠消息.md) |
 | Kafka 分析 | 统计阻塞请求、重放重复累计 | 有界浏览采集、订单分析 Outbox、eventId 去重、事务聚合、提交数据库后确认 offset | [行为分析](wiki/10-Kafka行为分析与热榜.md) |
 | 社区可靠性 | 重试切换点赞、Feed 分页遗漏、图片删除竞争 | 明确点赞状态、持久关系、分批 Feed 续传、时间游标与 offset、图片归属和引用锁 | [社区](wiki/11-社区搜索与页面验证.md) |

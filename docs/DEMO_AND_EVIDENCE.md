@@ -56,6 +56,10 @@ Actions 中基础 CI 和手动集成验收的产物保留 30 天。仓库内的�
 
 ## 性能与回归证据索引
 
+- [RocketMQ 短停机](PHASE6_PACKAGED_JAR_PROFILE.md#broker-停机期间继续受理)覆盖应用继续受理、Outbox 退避、原 Broker 重启后自动履约和双库存对账。
+- [Redis 短停机](PHASE6_PACKAGED_JAR_PROFILE.md#redis-停机时拒绝秒杀)覆盖 HTTP 503、AOF 恢复前后库存和资格比对、重试幂等。
+- [MySQL 短停机](PHASE6_PACKAGED_JAR_PROFILE.md#mysql-停机后恢复待履约订单)覆盖 Redis 预占后的待确认消息、MySQL 恢复后的自动履约和双库存对账。
+- [Outbox 积压告警](PHASE6_PACKAGED_JAR_PROFILE.md#outbox-积压告警触发与恢复)覆盖真实积压触发、Alertmanager 接收、订单对账后告警解除。
 - [隔离回归](../README.md#隔离回归)包含应用回归、Canal 与 Outbox、RocketMQ 与 Kafka 三组。本地运行后查看 `target/logic-audit/<runId>/`。Actions 手动启用 `reliability` 后，按模式取对应提交的 `integration-<mode>-<sha>-<attempt>` 产物。
 - [缓存恢复](PHASE2_CACHE_RECOVERY.md)：旧回填、失效和恢复的选定用例。
 - [秒杀正确性](PHASE3_SECKILL_CORRECTNESS.md)：资格、一人一单、库存与事务断言。

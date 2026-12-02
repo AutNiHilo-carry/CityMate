@@ -11,10 +11,16 @@ import com.citymate.service.IBusinessEventService;
 import com.citymate.service.IOutboxRelayService;
 import com.citymate.utils.FailureMessages;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -37,9 +43,19 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
   private final ObjectProvider<EventPublisher> publishers;
   private final IBusinessEventService consumer;
   private final MeterRegistry metrics;
+  private final Timer claimTimer;
+  private final Timer renewTimer;
+  private final Timer brokerTimer;
+  private final Timer writebackTimer;
   private final AtomicLong pending = new AtomicLong();
   private final AtomicLong review = new AtomicLong();
   private final AtomicLong inflight = new AtomicLong();
+  private final Object parallelBatchLock = new Object();
+  private final ExecutorService secondaryRelay = Executors.newSingleThreadExecutor(runnable -> {
+    Thread worker = new Thread(runnable, "outbox-relay-secondary");
+    worker.setDaemon(true);
+    return worker;
+  });
 
   @Value("${hmdp.mq.enabled:false}")
   private boolean mqEnabled;
@@ -49,6 +65,9 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
 
   @Value("${hmdp.mq.relay-batch-size:20}")
   private int batchSize;
+
+  @Value("${hmdp.mq.relay-workers:1}")
+  private int relayWorkers;
 
   @Value("${hmdp.mq.redelivery-seconds:300}")
   private int redeliverySeconds;
@@ -62,6 +81,10 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
     this.publishers = publishers;
     this.consumer = consumer;
     this.metrics = metrics;
+    claimTimer = metrics.timer("hmdp.outbox.relay.stage", "stage", "claim_batch");
+    renewTimer = metrics.timer("hmdp.outbox.relay.stage", "stage", "renew_lease");
+    brokerTimer = metrics.timer("hmdp.outbox.relay.stage", "stage", "broker_send");
+    writebackTimer = metrics.timer("hmdp.outbox.relay.stage", "stage", "sent_writeback");
     metrics.gauge("hmdp.outbox.pending", pending);
     metrics.gauge("hmdp.outbox.review", review);
     metrics.gauge("hmdp.outbox.inflight", inflight);
@@ -74,15 +97,19 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
    */
   @Override
   public List<BusinessOutboxTask> claimOutboxBatch(String leaseOwner) {
-    return transactions.execute(
-        tx -> {
-          List<BusinessOutboxTask> tasks =
-              businessOutboxMapper.selectClaimableEvents(Math.max(1, Math.min(100, batchSize)));
-          for (BusinessOutboxTask task : tasks) {
-            businessOutboxMapper.claimEvent(leaseOwner, effectiveLeaseSeconds(), task.getId());
-          }
-          return tasks;
-        });
+    return claimTimer.record(
+        () ->
+            transactions.execute(
+                tx -> {
+                  List<BusinessOutboxTask> tasks =
+                      businessOutboxMapper.selectClaimableEvents(
+                          Math.max(1, Math.min(100, batchSize)));
+                  for (BusinessOutboxTask task : tasks) {
+                    businessOutboxMapper.claimEvent(
+                        leaseOwner, effectiveLeaseSeconds(), task.getId());
+                  }
+                  return tasks;
+                }));
   }
 
   /**
@@ -92,6 +119,12 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
    */
   @Override
   public void relayOutboxBatch() {
+    if (mqEnabled && relayWorkers == 2) {
+      synchronized (parallelBatchLock) {
+        relayParallelBatch();
+      }
+      return;
+    }
     // 批次独立 owner 防止同进程重叠调用在租约过期后互相覆盖。
     String leaseOwner = UUID.randomUUID().toString();
     for (BusinessOutboxTask task : claimOutboxBatch(leaseOwner)) {
@@ -99,10 +132,41 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
     }
   }
 
+  private void relayParallelBatch() {
+    String leaseOwner = UUID.randomUUID().toString();
+    List<BusinessOutboxTask> primary = new ArrayList<>();
+    List<BusinessOutboxTask> secondary = new ArrayList<>();
+    // 同一 aggregate 在本批保留领取顺序，两路结束后才领取下一批。
+    for (BusinessOutboxTask task : claimOutboxBatch(leaseOwner)) {
+      Long aggregateId = task.getAggregateId();
+      List<BusinessOutboxTask> lane =
+          aggregateId != null && (aggregateId & 1L) != 0 ? secondary : primary;
+      lane.add(task);
+    }
+    if (secondary.isEmpty()) {
+      primary.forEach(task -> sendClaimedTask(task, leaseOwner));
+      return;
+    }
+    CompletableFuture<Void> sending = CompletableFuture.runAsync(
+        () -> secondary.forEach(task -> sendClaimedTask(task, leaseOwner)), secondaryRelay);
+    try {
+      primary.forEach(task -> sendClaimedTask(task, leaseOwner));
+    } finally {
+      sending.join();
+    }
+  }
+
+  @PreDestroy
+  public void stopSecondaryRelay() {
+    secondaryRelay.shutdown();
+  }
+
   private void sendClaimedTask(BusinessOutboxTask task, String leaseOwner) {
     long started = System.nanoTime();
     try {
-      if (businessOutboxMapper.renewLease(effectiveLeaseSeconds(), task.getId(), leaseOwner) == 0) {
+      int renewed = renewTimer.record(
+          () -> businessOutboxMapper.renewLease(effectiveLeaseSeconds(), task.getId(), leaseOwner));
+      if (renewed == 0) {
         return;
       }
       if (deliverOutboxTask(task, leaseOwner)) {
@@ -120,12 +184,13 @@ public class OutboxRelayServiceImpl implements IOutboxRelayService {
   private boolean deliverOutboxTask(BusinessOutboxTask task, String leaseOwner) {
     BusinessEvent event = BusinessEvent.from(task);
     if (mqEnabled) {
-      publishers.getObject().publish(event);
+      brokerTimer.record(() -> publishers.getObject().publish(event));
       metrics.counter("hmdp.mq.broker.accepted").increment();
       // 快速消费可能已经完成；owner/state 条件防止 DONE 被覆盖成 SENT。
       int changed;
       try {
-        changed = businessOutboxMapper.markSent(task.getId(), leaseOwner);
+        changed =
+            writebackTimer.record(() -> businessOutboxMapper.markSent(task.getId(), leaseOwner));
       } catch (RuntimeException failure) {
         metrics.counter("hmdp.outbox.sent.writeback", "result", "error").increment();
         throw failure;

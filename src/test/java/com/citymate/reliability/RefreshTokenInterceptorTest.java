@@ -3,6 +3,7 @@ package com.citymate.reliability;
 import static com.citymate.utils.RedisConstants.LOGIN_USER_KEY;
 import static com.citymate.utils.RedisConstants.LOGIN_USER_TTL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.mockito.Mockito;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -56,6 +59,25 @@ class RefreshTokenInterceptorTest {
         DataAccessResourceFailureException.class,
         () -> interceptor.preHandle(request, response, handler));
 
+    assertNull(UserHolder.getUser());
+  }
+
+  @Test
+  void redisReadTimeoutReturnsServiceUnavailableWithoutIdentity() throws Exception {
+    MockHttpServletRequest request = sessionRequest();
+    when(redis.opsForHash().entries(KEY)).thenThrow(new QueryTimeoutException("Redis timeout"));
+    assertFalse(interceptor.preHandle(request, response, handler));
+    assertEquals(503, response.getStatus());
+    assertNull(UserHolder.getUser());
+  }
+
+  @Test
+  void redisUnavailableDuringRenewalReturnsServiceUnavailableWithoutIdentity() throws Exception {
+    MockHttpServletRequest request = sessionRequest();
+    when(redis.expire(KEY, LOGIN_USER_TTL, TimeUnit.MINUTES))
+        .thenThrow(new RedisConnectionFailureException("Redis unavailable"));
+    assertFalse(interceptor.preHandle(request, response, handler));
+    assertEquals(503, response.getStatus());
     assertNull(UserHolder.getUser());
   }
 

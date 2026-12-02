@@ -1,5 +1,5 @@
 -- All accessed keys are explicit. This deployment uses a single Redis instance.
--- KEYS: stock, buyers(set), stream, activity(hash), user->order(hash), request(hash).
+-- KEYS: stock, buyers(set), stream, activity(hash), user->order(hash), request(hash), optional claim result.
 local types={'string','set','stream','hash','hash','hash'}
 for i=1,6 do
   local t=redis.call('TYPE',KEYS[i]).ok
@@ -13,7 +13,13 @@ local clock=redis.call('TIME')
 local now=tonumber(clock[1])*1000+math.floor(tonumber(clock[2])/1000)
 if now<start or now>finish then return 3 end
 -- Duplicate status remains queryable even after inventory is sold out.
-if redis.call('SISMEMBER',KEYS[2],ARGV[2])==1 then return 2 end
+if redis.call('SISMEMBER',KEYS[2],ARGV[2])==1 then
+  if KEYS[7] then
+    local original=redis.call('HGET',KEYS[5],ARGV[2])
+    if original then redis.call('SET',KEYS[7],original,'NX','EX',604800) end
+  end
+  return 2
+end
 if stock<=0 then return 1 end
 redis.call('DECR',KEYS[1])
 redis.call('SADD',KEYS[2],ARGV[2])

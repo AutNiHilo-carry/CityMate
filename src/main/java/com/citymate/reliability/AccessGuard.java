@@ -20,7 +20,6 @@ public class AccessGuard implements HandlerInterceptor {
   private static final UrlPathHelper PATHS = new UrlPathHelper();
 
   @Resource
-
   private IOperationAuditService operationAuditService;
 
   private final RateLimiter limits;
@@ -103,6 +102,11 @@ public class AccessGuard implements HandlerInterceptor {
     }
     if (login && !limits.allow("auth-ip:" + req.getRemoteAddr(), 30, 60000)) {
       return reject(res, 429, "请求过于频繁");
+    }
+    if ("POST".equals(method)
+        && path.equals("/assistant/claim-ticket")
+        && !limits.allow("claim-ticket-user:" + UserHolder.getUser().getId(), 20, 60000)) {
+      return reject(res, 429, "确认请求较多，请稍后再试");
     }
     if (path.startsWith("/voucher-order/seckill/") && !read) {
       if (!limits.allow("claim-user:" + UserHolder.getUser().getId(), 10, 1000)

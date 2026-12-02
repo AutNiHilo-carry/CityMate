@@ -113,6 +113,21 @@ class ReadOnlyAgentToolsTest {
   }
 
   @Test
+  void distanceSearchUsesRequestLocationWithoutAskingTheModelForCoordinates() {
+    Map<String, Object> parameters = Collections.singletonMap("sort", "distance");
+    assertEquals("LOCATION_REQUIRED", execute("searchShops", parameters).get("status"));
+    scope.setX(120.15);
+    scope.setY(30.27);
+    when(queries.execute(eq("searchShops"), anyMap()))
+        .thenReturn(QueryToolResult.ok("searchShops", Collections.emptyMap(), null));
+    assertEquals("OK", execute("searchShops", parameters).get("status"));
+    Map<String, Object> expected = new HashMap<>(parameters);
+    expected.put("x", 120.15);
+    expected.put("y", 30.27);
+    verify(queries).execute("searchShops", expected);
+  }
+
+  @Test
   void knowledgeRejectsIdentityArgumentsAndScopeEscape() {
     Map<String, Object> args = new HashMap<>();
     args.put("query", "规则");

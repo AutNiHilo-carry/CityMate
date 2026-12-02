@@ -65,6 +65,9 @@ public class Voucher implements Serializable {
   @TableField(exist = false)
   private Boolean orderable;
 
+  @TableField(exist = false)
+  private Boolean termsFrozen;
+
   /** 创建时间 */
   private LocalDateTime createTime;
 

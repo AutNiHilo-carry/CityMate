@@ -6,9 +6,10 @@ import { assistantPage } from "../scripts/assistant.js";
 const card = { shopId: "4", voucherId: "10" };
 const preview = { shopId: "4", voucherId: "10", type: 0, title: "演示券", rules: "仅演示",
   payCents: 500, valueCents: 1000, availableAtQuery: true };
+const ticket = { ...preview, claimId: "9223372036854775807" };
 function claimVm(api) {
-  const vm = { ...assistantPage.data(), user: { id: "1" }, userReady: true, destroyed: false, api };
-  for (const name of ["prepareClaim", "confirmClaim", "refreshClaim"]) vm[name] = assistantPage.methods[name].bind(vm);
+  const vm = { ...assistantPage.data(), user: { id: "1" }, userReady: true, destroyed: false, api, claimSession: 0, claimTimers: new Map() };
+  for (const name of ["prepareClaim", "confirmClaim", "refreshClaim", "recordClaim"]) vm[name] = assistantPage.methods[name].bind(vm);
   return vm;
 }
 
@@ -37,21 +38,22 @@ test("changed rules require another confirmation without sending POST", async ()
   vm.claimDialog = { card, preview, owner: "1", error: "" };
   await vm.confirmClaim();
   assert.match(vm.claimDialog.error, /已变化/);
-  assert.equal(calls.filter(row => row.options.method === "POST").length, 0);
+  assert.equal(calls.filter(row => row.path.startsWith("/voucher-order/")).length, 0);
 });
 
 test("explicit confirmation sends one POST and reads an unpaid order", async () => {
   const calls = [];
   const vm = claimVm(async (path, options) => {
     calls.push({ path, options });
-    return { data: path.includes("claim-preview") ? preview : options?.method === "POST" ? "9223372036854775807" : { status: 1 } };
+    return { data: path === "/assistant/claim-ticket" ? ticket : options?.method === "POST" ? ticket.claimId : { status: 1 } };
   });
   vm.claimDialog = { card, preview, owner: "1", error: "" };
   await vm.confirmClaim();
-  assert.equal(calls.filter(row => row.options?.method === "POST").length, 1);
+  assert.equal(calls.filter(row => row.path.startsWith("/voucher-order/") && row.options?.method === "POST").length, 1);
   assert.equal(calls[1].path, "/voucher-order/ordinary/10");
-  assert.equal(vm.claimResult.orderId, "9223372036854775807");
-  assert.match(vm.claimResult.text, /待支付/);
+  assert.deepEqual(calls[1].options.params, { claimId: ticket.claimId });
+  assert.equal(vm.claimResults[0].orderId, "9223372036854775807");
+  assert.match(vm.claimResults[0].text, /待支付/);
   assert.equal(vm.claimDialog, null);
 });
 
@@ -59,34 +61,38 @@ test("a timed out submission stays uncertain and is never automatically retried"
   const calls = [];
   const vm = claimVm(async (path, options) => {
     calls.push({ path, options });
+    if (path === "/assistant/claim-ticket") return { data: ticket };
     if (options?.method === "POST") throw new Error("timeout");
-    return { data: path.includes("claim-preview") ? preview : null };
+    return { data: null };
   });
   vm.claimDialog = { card, preview, owner: "1", error: "" };
   await vm.confirmClaim();
-  assert.equal(vm.claimResult.uncertain, true);
+  assert.equal(vm.claimResults[0].uncertain, true);
   await vm.prepareClaim(card);
-  await vm.refreshClaim();
-  assert.equal(calls.filter(row => row.options?.method === "POST").length, 1);
-  assert.match(vm.claimResult.text, /不要重复提交/);
+  await vm.refreshClaim(vm.claimResults[0]);
+  assert.equal(calls.filter(row => row.path.startsWith("/voucher-order/") && row.options?.method === "POST").length, 1);
+  assert.equal(calls.at(-1).path, "/voucher-order/" + ticket.claimId);
+  assert.deepEqual(calls.at(-1).options.params, { claim: true });
+  assert.equal(vm.claimResults[0].uncertain, true);
 });
 
 test("seckill SUCCESS is described as persisted rather than paid", async () => {
   const vm = claimVm(async () => ({ data: { state: "SUCCESS" } }));
-  vm.claimResult = { orderId: "123", voucherId: "10", type: 1, owner: "1", pending: true, attempts: 0, checking: false };
-  await vm.refreshClaim();
-  assert.match(vm.claimResult.text, /不表示已付款/);
-  assert.equal(vm.claimResult.pending, false);
+  vm.claimResults = [{ orderId: "123", voucherId: "10", type: 1, owner: "1", pending: true, attempts: 0, checking: false }];
+  await vm.refreshClaim(vm.claimResults[0]);
+  assert.match(vm.claimResults[0].text, /不表示已付款/);
+  assert.equal(vm.claimResults[0].pending, false);
 });
 
 test("an explicit business rejection stays rejected rather than claiming acceptance", async () => {
   const vm = claimVm(async (path, options) => {
+    if (path === "/assistant/claim-ticket") return { data: ticket };
     if (options?.method === "POST") { const error = new Error("库存不足"); error.status = 200; throw error; }
     return { data: preview };
   });
   vm.claimDialog = { card, preview, owner: "1", error: "" };
   await vm.confirmClaim();
-  assert.equal(vm.claimResult, null);
+  assert.equal(vm.claimResults.length, 0);
   assert.equal(vm.claimDialog.error, "库存不足");
 });
 
@@ -111,7 +117,7 @@ test("double clicking confirm cannot submit twice while the fresh check is pendi
   release({ data: { ...preview, availableAtQuery: false } });
   await first;
   assert.match(vm.claimDialog.error, /不可领取/);
-  assert.equal(vm.claimResult, null);
+  assert.equal(vm.claimResults.length, 0);
 });
 
 test("automatic seckill polling stops after the tenth observation without resubmitting", async () => {
@@ -119,13 +125,13 @@ test("automatic seckill polling stops after the tenth observation without resubm
   const vm = claimVm(async (path, options) => {
     reads++; assert.equal(options.method, undefined); return { data: { state: "PROCESSING" } };
   });
-  vm.claimResult = { orderId: "123", voucherId: "10", type: 1, owner: "1", pending: true,
-    attempts: 9, checking: false };
-  await vm.refreshClaim();
+  vm.claimResults = [{ orderId: "123", voucherId: "10", type: 1, owner: "1", pending: true,
+    attempts: 9, checking: false }];
+  await vm.refreshClaim(vm.claimResults[0]);
   assert.equal(reads, 1);
-  assert.equal(vm.claimResult.attempts, 10);
-  assert.equal(vm.claimTimer, undefined);
-  assert.match(vm.claimResult.text, /仍在处理中/);
+  assert.equal(vm.claimResults[0].attempts, 10);
+  assert.equal(vm.claimTimers.size, 0);
+  assert.match(vm.claimResults[0].text, /仍在处理中/);
 });
 
 test("agent mode chooses read-only endpoint and retry retains its original mode", async () => {
@@ -270,4 +276,106 @@ test("failure restores controls and keeps a retry tied to the exact original que
   assert.equal(vm.messages[0].state.retry, true);
   assert.deepEqual(vm.messages[0].body, body);
   assert.equal(vm.messages[0].answer, "请求超时");
+});
+
+test("previewing another coupon preserves the first pending claim and still blocks its duplicate submission", async () => {
+  const calls = [];
+  const vm = claimVm(async (path, options) => {
+    calls.push(path);
+    return { data: { ...preview, voucherId: options.params.voucherId } };
+  });
+  const pending = { voucherId: "10", owner: "1", pending: true };
+  vm.recordClaim(pending);
+  await vm.prepareClaim({ ...card, voucherId: "11" });
+  assert.equal(vm.claimDialog.preview.voucherId, "11");
+  assert.equal(vm.claimResults[0], pending);
+  await vm.prepareClaim(card);
+  assert.equal(calls.length, 1);
+});
+
+test("an uncertain ordinary claim resolves its confirmation number to the reused order", async () => {
+  const original = "9223372036854775806";
+  const calls = [];
+  const vm = claimVm(async (path, options) => {
+    calls.push({ path, params: options.params });
+    return { data: { id: original, status: 2 } };
+  });
+  const result = {
+    voucherId: "10", type: 0, owner: "1", orderId: ticket.claimId, uncertain: true, resolveClaim: true,
+  };
+  vm.recordClaim(result);
+  await vm.refreshClaim(result);
+  assert.equal(result.uncertain, false);
+  assert.equal(result.orderId, original);
+  await vm.refreshClaim(result);
+  assert.deepEqual(calls, [
+    { path: "/voucher-order/" + ticket.claimId, params: { claim: true } },
+    { path: "/voucher-order/" + original, params: undefined },
+  ]);
+});
+
+test("a failed preview for another coupon cannot leave the first coupon confirmable", async () => {
+  const vm = claimVm(async (path, options) => {
+    if (options.params.voucherId === "11") throw new Error("这张券无法核对");
+    return { data: preview };
+  });
+  await vm.prepareClaim(card);
+  await vm.prepareClaim({ ...card, voucherId: "11" });
+  assert.equal(vm.claimDialog, null);
+  assert.match(vm.formError, /无法核对/);
+});
+
+test("an old preview cannot overwrite the current action after returning to the same account", async () => {
+  let oldReply;
+  const vm = claimVm(async () => new Promise(resolve => { oldReply = resolve; }));
+  const first = vm.prepareClaim(card);
+  vm.claimSession += 2;
+  vm.claimBusy = true;
+  oldReply({ data: preview });
+  await first;
+  assert.equal(vm.claimDialog, null);
+  assert.equal(vm.claimBusy, true);
+});
+
+test("a transient seckill status error reschedules only the bounded status read", async () => {
+  const reads = [];
+  const vm = claimVm(async (path, options) => {
+    reads.push({ path, method: options.method });
+    throw Object.assign(new Error("temporary"), { status: 503 });
+  });
+  const claim = { orderId: "123", voucherId: "10", type: 1, owner: "1", pending: true,
+    attempts: 8, checking: false };
+  vm.recordClaim(claim);
+  await vm.refreshClaim(claim);
+  try {
+    assert.equal(vm.claimTimers.has(claim), true);
+    assert.equal(claim.attempts, 9);
+    await vm.refreshClaim(claim);
+    assert.equal(vm.claimTimers.has(claim), false);
+    assert.deepEqual(reads, Array(2).fill({ path: "/voucher-order/requests/123", method: undefined }));
+  } finally {
+    vm.claimTimers.forEach(timer => clearTimeout(timer));
+  }
+});
+
+test("a seckill admission failure with an unknown result retains the exact reservation ID", async () => {
+  const calls = [];
+  const vm = claimVm(async (path, options) => {
+    calls.push({ path, options });
+    if (path === "/assistant/claim-ticket") return { data: { ...ticket, type: 1 } };
+    if (options.method === "POST") throw Object.assign(new Error("unknown"), { status: 503 });
+    return { data: { state: "SUCCESS", order_id: "9223372036854775806" } };
+  });
+  vm.claimDialog = { card, preview: { ...preview, type: 1 }, owner: "1", error: "" };
+  await vm.confirmClaim();
+  const attempt = vm.claimResults[0];
+  assert.equal(attempt.uncertain, true);
+  assert.equal(attempt.orderId, ticket.claimId);
+  await vm.refreshClaim(attempt);
+  assert.equal(attempt.uncertain, false);
+  assert.equal(attempt.orderId, "9223372036854775806");
+  assert.equal(calls.at(-1).path, "/voucher-order/requests/" + ticket.claimId);
+  assert.deepEqual(calls.at(-1).options.params, { claim: true });
+  assert.equal(calls.filter(({ path, options }) =>
+    path.startsWith("/voucher-order/") && options.method === "POST").length, 1);
 });

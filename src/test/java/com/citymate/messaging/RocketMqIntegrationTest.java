@@ -98,6 +98,13 @@ class RocketMqIntegrationTest {
   void realBrokerExpiresSeckillAndReturnsRedisStockThroughReleaseEvent() throws Exception {
     long sku = 917111;
     long orderId = 917110;
+    redis.delete(
+        Arrays.asList(
+            "seckill:stock:" + sku,
+            "seckill:order:" + sku,
+            "seckill:requests:" + sku,
+            "seckill:activity:" + sku));
+    jdbc.update("DELETE FROM tb_seckill_activity WHERE voucher_id=?", sku);
     jdbc.update("DELETE FROM tb_voucher_order WHERE voucher_id=?", sku);
     jdbc.update("DELETE FROM tb_seckill_reservation WHERE voucher_id=?", sku);
     jdbc.update("DELETE FROM tb_seckill_voucher WHERE voucher_id=?", sku);
@@ -110,6 +117,8 @@ class RocketMqIntegrationTest {
         "INSERT INTO tb_seckill_voucher(voucher_id,stock,begin_time,end_time) "
             + "VALUES(?,1,TIMESTAMPADD(HOUR,-1,NOW()),TIMESTAMPADD(DAY,1,NOW()))",
         sku);
+    jdbc.update("INSERT INTO tb_seckill_activity(voucher_id,total_stock) VALUES(?,1)", sku);
+    assertTrue(coordinator.publishActivity(sku).getSuccess());
     jdbc.update(
         "INSERT INTO tb_seckill_reservation(order_id,voucher_id,user_id) VALUES(?,?,?)",
         orderId,

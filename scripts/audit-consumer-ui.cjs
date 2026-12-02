@@ -57,7 +57,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
     const rows=vouchers.filter(v=>(!q.get('keyword')||(v.title+v.shopName).includes(q.get('keyword')))&&(!q.get('typeId')||String(v.typeId)===q.get('typeId'))&&(!q.get('shopId')||String(v.shopId)===q.get('shopId')));
     return reply(r,rows,rows.length);
    }
-   if(p==='/api/voucher/preview')return reply(r,{voucherId:'101',shopId:'1',type:0,title:vouchers[0].title,rules:vouchers[0].rules,payCents:4500,valueCents:5000,availableAtQuery:true});
+   if(p==='/api/voucher/preview')return reply(r,{voucherId:'101',shopId:'1',type:0,title:vouchers[0].title,rules:vouchers[0].rules,payCents:4500,valueCents:5000,availableAtQuery:true,termsFingerprint:'a'.repeat(64)});
    if(p==='/api/voucher-order/mine')return reply(r,orders,orders.length);
    if(p==='/api/voucher-order/mine/vouchers')return reply(r,[orders[1]],1);
    throw new Error('Unexpected API '+p);

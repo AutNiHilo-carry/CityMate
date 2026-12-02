@@ -1,6 +1,11 @@
 import { questionBody, sourcePath, answerState, observationCards, claimPreview, claimFingerprint, orderState, shopComparison } from "./assistant-helpers.js";
 import { contextualHref } from "./api.js";
 
+function claimOrderId(value) {
+  const id = value == null ? "" : String(value);
+  return /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n ? id : "";
+}
+
 export const assistantPage = {
   props: {
     api: { type: Function, required: true },
@@ -28,7 +33,10 @@ export const assistantPage = {
       followUp: null,
       claimDialog: null,
       claimBusy: false,
-      claimResult: null,
+      claimResults: [],
+      searchLocation: null,
+      locating: false,
+      locationNotice: "",
       suggestions: ["找一家人均100元以内的火锅店", "看看有哪些店铺优惠券",
         "有订单号就算领取成功了吗？", "帮我查一下我的订单"],
     };
@@ -56,9 +64,12 @@ export const assistantPage = {
   watch: {
     user(current, previous) {
       if (String(current && current.id) !== String(previous && previous.id)) {
-        clearTimeout(this.claimTimer);
+        this.claimTimers.forEach(timer => clearTimeout(timer));
+        this.claimTimers.clear();
+        this.claimSession++;
         this.claimDialog = null;
-        this.claimResult = null;
+        this.claimResults = [];
+        this.clearSearchLocation();
         this.claimBusy = false;
         this.requestSequence++;
         this.sourceSequence++;
@@ -77,48 +88,98 @@ export const assistantPage = {
     this.shopSequence = 0;
     this.voucherSequence = 0;
     this.destroyed = false;
+    this.claimTimers = new Map();
+    this.claimSession = 0;
+    this.locationSequence = 0;
     this.findShops();
   },
   beforeDestroy() {
     this.destroyed = true;
-    clearTimeout(this.claimTimer);
+    this.claimTimers.forEach(timer => clearTimeout(timer));
+    this.claimTimers.clear();
     clearTimeout(this.waitTimer);
   },
   methods: {
     sourcePath,
+    clearSearchLocation() {
+      this.locationSequence++;
+      this.searchLocation = null;
+      this.locating = false;
+      this.locationNotice = "";
+    },
+    useSearchLocation() {
+      if (this.locating || !this.user || !this.userReady) return;
+      const geolocation = navigator.geolocation;
+      if (!geolocation) {
+        this.locationNotice = "当前环境无法定位，可以直接在问题中填写商圈。";
+        return;
+      }
+      const sequence = ++this.locationSequence;
+      const owner = String(this.user.id);
+      const current = () => !this.destroyed && this.locationSequence === sequence
+        && this.user && String(this.user.id) === owner;
+      this.locating = true;
+      this.locationNotice = "";
+      geolocation.getCurrentPosition(({ coords }) => {
+        if (!current()) return;
+        this.locating = false;
+        const { longitude: x, latitude: y } = coords;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 180 || Math.abs(y) > 85.05112878) {
+          this.locationNotice = "当前位置超出附近查询范围，可以直接在问题中填写商圈。";
+          return;
+        }
+        this.searchLocation = { x, y };
+      }, () => {
+        if (!current()) return;
+        this.locating = false;
+        this.locationNotice = "未能获取位置，可以直接在问题中填写商圈。";
+      }, { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 });
+    },
+    recordClaim(result) {
+      const index = this.claimResults.findIndex(row => row.voucherId === result.voucherId);
+      if (index !== -1) this.claimResults.splice(index, 1);
+      this.claimResults.unshift(result);
+    },
     async prepareClaim(card) {
       if (this.claimBusy || this.busy || !this.user || !this.userReady || !card.voucherId) return;
-      if (this.claimResult && this.claimResult.voucherId === card.voucherId
-          && (this.claimResult.pending || this.claimResult.uncertain)) {
+      if (this.claimResults.some(row => row.voucherId === card.voucherId && (row.pending || row.uncertain))) {
         this.formError = "上一请求仍待核对，请先查询结果，不要重复提交。";
         return;
       }
       const owner = String(this.user.id);
+      const session = this.claimSession;
+      const active = () => !this.destroyed && this.claimSession === session && this.user
+        && String(this.user.id) === owner;
+      this.claimDialog = null;
       this.claimBusy = true;
-      this.claimResult = null;
       this.formError = "";
       try {
         const response = await this.api("/assistant/claim-preview", { params: {
           shopId: card.shopId, voucherId: card.voucherId } });
-        if (!this.destroyed && this.user && String(this.user.id) === owner) this.claimDialog = { card: { ...card },
-          preview: claimPreview(response.data, card), owner, error: "" };
-        if (this.claimDialog && this.$nextTick) this.$nextTick(() => {
+        if (!active()) return;
+        this.claimDialog = { card: { ...card }, preview: claimPreview(response.data, card), owner, error: "" };
+        const dialog = this.claimDialog;
+        if (this.$nextTick) this.$nextTick(() => {
+          if (!active() || this.claimDialog !== dialog) return;
           const panel = this.$refs.claimConfirm;
           if (panel) { panel.focus(); panel.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
         });
-      } catch (error) { if (!this.destroyed && this.user && String(this.user.id) === owner) this.formError = error.message; }
-      finally { if (!this.destroyed && this.user && String(this.user.id) === owner) this.claimBusy = false; }
+      } catch (error) { if (active()) this.formError = error.message; }
+      finally { if (active()) this.claimBusy = false; }
     },
     async confirmClaim() {
       const dialog = this.claimDialog;
-      if (!dialog || this.claimBusy || !this.user || String(this.user.id) !== dialog.owner) return;
+      if (!dialog || this.claimBusy || !this.user || !this.userReady || String(this.user.id) !== dialog.owner) return;
+      const session = this.claimSession;
+      const active = () => !this.destroyed && this.claimSession === session && this.user
+        && String(this.user.id) === dialog.owner;
       this.claimBusy = true;
+      let claimId = "";
       let submitting = false;
       try {
-        const fresh = await this.api("/assistant/claim-preview", { params: {
+        const fresh = await this.api("/assistant/claim-ticket", { method: "POST", params: {
           shopId: dialog.card.shopId, voucherId: dialog.card.voucherId } });
-        if (this.destroyed || this.claimDialog !== dialog || !this.user
-            || String(this.user.id) !== dialog.owner) return;
+        if (!active() || this.claimDialog !== dialog || !this.userReady) return;
         const current = claimPreview(fresh.data, dialog.card);
         if (claimFingerprint(current) !== claimFingerprint(dialog.preview)) {
           dialog.preview = current;
@@ -126,58 +187,80 @@ export const assistantPage = {
           return;
         }
         if (!current.availableAtQuery) { dialog.error = "当前不可领取，请重新查询。"; return; }
+        claimId = claimOrderId(current.claimId);
+        if (!claimId) throw new Error("暂时无法取得领取编号，请重新确认。");
         submitting = true;
-        // No model arguments are dispatched: type and IDs come from the fresh server preview.
         const result = await this.api("/voucher-order/" + (current.type === 1 ? "seckill/" : "ordinary/")
-          + encodeURIComponent(current.voucherId), { method: "POST" });
-        if (this.destroyed || !this.user || String(this.user.id) !== dialog.owner) return;
-        const id = String(result.data);
-        if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) {
-          throw new Error("请求已提交，但未取得有效订单号，请查看我的订单");
-        }
+          + encodeURIComponent(current.voucherId), { method: "POST", params: { claimId } });
+        if (!active()) return;
+        const id = claimOrderId(result.data);
+        if (!id) throw new Error("请求已提交，请用领取编号核对。");
         this.claimDialog = null;
-        this.claimResult = { orderId: id, voucherId: current.voucherId, type: current.type,
-          owner: dialog.owner, pending: true, checking: false, text: "已收到你的领取请求，正在确认结果；不代表已付款。", attempts: 0 };
-        await this.refreshClaim();
+        const claim = { orderId: id, voucherId: current.voucherId, type: current.type, title: current.title,
+          owner: dialog.owner, pending: true, uncertain: false, checking: false,
+          text: "已收到你的领取请求，正在确认结果；不代表已付款。", attempts: 0 };
+        this.recordClaim(claim);
+        await this.refreshClaim(claim);
       } catch (error) {
-        if (this.destroyed || !this.user || String(this.user.id) !== dialog.owner) return;
-        if (submitting && (!error.status || error.status >= 500)) {
+        if (!active()) return;
+        if (submitting && (!error.status || error.status === 409 || error.status >= 500)) {
           this.claimDialog = null;
-          this.claimResult = { voucherId: dialog.card.voucherId, owner: dialog.owner,
-            pending: false, checking: false, uncertain: true, text: "提交结果未确认。请查询本人订单，不要重复提交。" };
-        } else { dialog.error = error.message; }
-      } finally { if (!this.destroyed && this.user && String(this.user.id) === dialog.owner) this.claimBusy = false; }
+          this.recordClaim({ orderId: claimId, voucherId: dialog.card.voucherId, type: dialog.preview.type,
+            title: dialog.preview.title, owner: dialog.owner, pending: false, checking: false, uncertain: true,
+            resolveClaim: true,
+            attempts: 0, text: "提交结果未确认。请刷新这笔领取的状态，不要重复提交。" });
+        } else {
+          dialog.error = error.status === 412 ? "券价或规则已变化，请再次核对。" : error.message;
+        }
+      } finally { if (active()) this.claimBusy = false; }
     },
-    async refreshClaim() {
-      const result = this.claimResult;
-      if (!result || result.checking || !this.user || String(this.user.id) !== result.owner) return;
-      clearTimeout(this.claimTimer);
+    async refreshClaim(result) {
+      const active = () => !this.destroyed && this.claimResults.includes(result) && this.user
+        && String(this.user.id) === result.owner;
+      if (!result || !active() || result.checking) return;
+      clearTimeout(this.claimTimers.get(result));
+      this.claimTimers.delete(result);
       result.checking = true;
+      let shouldPoll = false;
       try {
-        const path = !result.orderId ? "/voucher-order/of/voucher/" + result.voucherId
-          : result.type === 1 ? "/voucher-order/requests/" + result.orderId : "/voucher-order/" + result.orderId;
-        const response = await this.api(path, { quiet: true });
-        if (this.destroyed || this.claimResult !== result || !this.user
-            || String(this.user.id) !== result.owner) return;
+        const path = (result.type === 1 ? "/voucher-order/requests/" : "/voucher-order/")
+          + encodeURIComponent(result.orderId);
+        const response = await this.api(path, {
+          quiet: true, params: result.resolveClaim ? { claim: true } : undefined });
+        if (!active()) return;
         const data = response.data;
-        if (!result.orderId) {
-          result.text = data ? orderState(data.status) : "暂未查到本人订单，异步请求可能仍在处理。请稍后查看我的订单，不要重复提交。";
-        } else if (result.type === 1) {
+        if (result.resolveClaim) {
+          const actualOrderId = claimOrderId(data && (result.type === 1 ? data.order_id : data.id));
+          if (actualOrderId) {
+            result.orderId = actualOrderId;
+            result.resolveClaim = false;
+          }
+        }
+        if (result.type === 1) {
           const state = data && data.state;
           result.pending = state === "PROCESSING";
+          result.uncertain = !["SUCCESS", "FAILED", "PROCESSING"].includes(state);
           result.text = ({ SUCCESS: "订单已生成，但这不表示已付款。可到我的订单查看。",
             PROCESSING: "请求已受理，订单仍在处理中，请勿重复提交。",
             FAILED: "本次领取未成功，请查看我的订单。", REVIEW: "领取结果还在核对，请稍后查看我的订单。" })[state]
             || "请求状态暂无法确认，请查看我的订单。";
         } else {
           result.pending = false;
-          result.text = data ? orderState(data.status) : "暂未查到订单，请查看我的订单。";
+          result.uncertain = !data;
+          result.text = data ? orderState(data.status) : "暂未确认这笔领取，请稍后刷新。";
         }
-        if (result.pending && ++result.attempts < 10) {
-          this.claimTimer = setTimeout(() => this.refreshClaim(), 2000);
+        shouldPoll = result.pending;
+      } catch (error) {
+        if (active()) {
+          result.text = "状态查询暂未完成，请稍后核对。不会自动重新领取。";
+          shouldPoll = result.pending && result.type === 1 && (!error.status || error.status >= 500);
         }
-      } catch (error) { if (!this.destroyed && this.claimResult === result) result.text = "状态查询暂未完成，请稍后核对。不会自动重新领取。"; }
-      finally { result.checking = false; }
+      } finally {
+        result.checking = false;
+        if (shouldPoll && active() && ++result.attempts < 10) {
+          this.claimTimers.set(result, setTimeout(() => this.refreshClaim(result), 2000));
+        }
+      }
     },
     async findShops() {
       if (this.busy || this.shopBusy) return;
@@ -253,7 +336,10 @@ export const assistantPage = {
       }
       this.draft = "";
       this.followUp = null;
-      await this.send(body, followUp ? followUp.scope : this.scopeLabel, followUp ? followUp.mode : this.mode);
+      const mode = followUp ? followUp.mode : this.mode;
+      const searchLocation = mode === "agent" ? this.searchLocation : null;
+      if (mode === "agent" && (searchLocation || this.locating)) this.clearSearchLocation();
+      await this.send(body, followUp ? followUp.scope : this.scopeLabel, mode, searchLocation);
     },
     startFollowUp(message) {
       if (this.busy || this.claimBusy || !this.user || !this.userReady || message.owner !== String(this.user.id)) return;
@@ -285,7 +371,7 @@ export const assistantPage = {
     },
     comparison(message) { return shopComparison(message.cards); },
     contextLink(target) { return contextualHref(target, location.pathname + location.search + (location.hash || ''), location.origin); },
-    async send(body, scope, mode = "rules") {
+    async send(body, scope, mode = "rules", searchLocation = null) {
       if (this.busy || this.claimBusy || !this.user || !this.userReady) return;
       const owner = String(this.user.id);
       this.busy = true;
@@ -307,7 +393,10 @@ export const assistantPage = {
       this.scrollToLatest();
       try {
         const payload = { ...body };
-        if (mode === "agent") delete payload.limit;
+        if (mode === "agent") {
+          delete payload.limit;
+          if (searchLocation) Object.assign(payload, searchLocation);
+        }
         const response = await this.api(mode === "agent" ? "/agent/query" : "/knowledge/answer",
           { method: "POST", body: payload });
         if (this.destroyed || this.requestSequence !== sequence || !this.user || String(this.user.id) !== owner) return;
@@ -483,9 +572,10 @@ export const assistantPage = {
               <button type="button" :disabled="claimBusy || !user || !userReady || !claimDialog.preview.availableAtQuery" @click="confirmClaim">{{ claimBusy ? '正在核对…' : claimDialog.preview.payCents > 0 ? '确认创建待付款订单' : '确认领取' }}</button>
               <button type="button" :disabled="claimBusy" @click="claimDialog = null">取消</button>
             </section>
-            <section v-if="claimResult" class="ai-claim-result" aria-live="polite"><p>{{ claimResult.text }}</p>
-              <button type="button" :disabled="claimResult.checking || claimBusy" @click="refreshClaim">刷新状态</button>
-              <a :href="'/orders.html' + (claimResult.orderId && claimResult.type === 1 ? '?request=' + encodeURIComponent(claimResult.orderId) : '')">查看我的订单</a>
+            <section v-for="claimResult in claimResults" :key="claimResult.voucherId" class="ai-claim-result" aria-live="polite">
+              <strong>{{ claimResult.title }}</strong><p>{{ claimResult.text }}</p>
+              <button type="button" :disabled="claimResult.checking || claimBusy" @click="refreshClaim(claimResult)">刷新状态</button>
+              <a :href="'/orders.html' + (claimResult.orderId && claimResult.type === 1 && !claimResult.resolveClaim ? '?request=' + encodeURIComponent(claimResult.orderId) : '')">查看我的订单</a>
             </section>
             <div v-if="!userReady" class="ai-login-notice" role="status">正在确认登录状态…</div>
             <div v-else-if="!user" class="ai-login-notice"><span>登录后即可提问，回答会附上资料来源。</span><a :href="loginUrl" class="button primary small">登录后提问 <i class="el-icon-right" aria-hidden="true"></i></a></div>
@@ -495,7 +585,12 @@ export const assistantPage = {
                 <button type="button" :class="{ active: mode === 'agent' }" :aria-pressed="mode === 'agent'" :disabled="busy || claimBusy || !!followUp" @click="mode = 'agent'">找店查券</button>
                 <button type="button" :class="{ active: mode === 'rules' }" :aria-pressed="mode === 'rules'" :disabled="busy || claimBusy || !!followUp" @click="mode = 'rules'">使用规则</button>
               </div>
-              <div class="ai-current-scope"><i class="el-icon-location-outline" aria-hidden="true"></i><span>{{ composerScope }}</span></div>
+              <div class="ai-scope-row"><div class="ai-current-scope"><i class="el-icon-location-outline" aria-hidden="true"></i><span>{{ composerScope }}</span></div>
+              <div v-if="(followUp ? followUp.mode : mode) === 'agent' && user && userReady" class="ai-search-location">
+                <button v-if="!searchLocation" type="button" class="text-button" :disabled="busy || claimBusy || locating" @click="useSearchLocation"><i class="el-icon-location-outline" aria-hidden="true"></i> {{ locating ? '正在定位…' : '用当前位置找店' }}</button>
+                <template v-else><span role="status">位置仅用于下一次找店提问</span><button type="button" class="text-button" @click="clearSearchLocation">移除位置</button></template>
+              </div></div>
+              <p v-if="locationNotice" class="ai-location-notice" role="status">{{ locationNotice }}</p>
               <label class="sr-only" for="ai-question">向 CityMate AI 提问</label>
               <textarea id="ai-question" ref="question" v-model="draft" :maxlength="composerLimit" rows="3" :disabled="busy || claimBusy || !userReady || !user" @keydown="keydown" :placeholder="followUp ? followUp.editingOriginal ? '编辑原问题，保留需要的条件' : '例如：在运河商圈，人均100元以内' : '例如：找一家火锅店，看看有没有优惠券'"></textarea>
               <div class="ai-composer-bottom"><span>{{ draft.length }}/{{ composerLimit }} <span class="ai-shortcut">· Ctrl + Enter 发送</span></span><button type="submit" class="button primary small" :disabled="busy || claimBusy || !userReady || !user || draft.trim().length < 2 || shopBusy || voucherBusy">{{ busy ? '正在回答…' : followUp ? followUp.editingOriginal ? '重新查询' : '发送补充' : '发送问题' }}<i class="el-icon-top" aria-hidden="true"></i></button></div>

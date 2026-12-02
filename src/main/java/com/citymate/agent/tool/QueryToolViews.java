@@ -50,7 +50,9 @@ final class QueryToolViews {
     put(row, "voucherId", voucher.getId(), true);
     put(row, "shopId", voucher.getShopId(), true);
     put(row, "title", voucher.getTitle(), false);
-    put(row, "rules", voucher.getRules(), false);
+    if (voucher.getRules() != null) {
+      row.put("rules", voucher.getRules());
+    }
     put(row, "payCents", voucher.getPayValue(), false);
     put(row, "valueCents", voucher.getActualValue(), false);
     put(row, "type", voucher.getType(), false);

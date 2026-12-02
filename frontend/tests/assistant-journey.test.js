@@ -6,7 +6,7 @@ import {deferred} from "./page-harness.js";
 
 function vmFor(api){
   const vm={...assistantPage.data(),user:{id:'1'},userReady:true,destroyed:false,
-    requestSequence:0,shopSequence:0,voucherSequence:0,api,$refs:{},$nextTick(fn){fn();}};
+    requestSequence:0,shopSequence:0,voucherSequence:0,locationSequence:0,claimSession:0,claimTimers:new Map(),api,$refs:{},$nextTick(fn){fn();}};
   for(const [name,method]of Object.entries(assistantPage.methods))vm[name]=method.bind(vm);
   for(const [name,get]of Object.entries(assistantPage.computed))Object.defineProperty(vm,name,{get:()=>get.call(vm)});
   return vm;
@@ -87,4 +87,18 @@ test('long waiting indicator describes elapsed waiting rather than invented tool
   assert.equal(vm.messages[0].waitingLonger,false);t.mock.timers.tick(8000);
   assert.equal(vm.messages[0].waitingLonger,true);pending.resolve(answer('查到了'));await run;
   assert.equal(vm.messages[0].pending,false);
+});
+
+test('consented coordinates are sent once and are excluded from chat history and retry', async () => {
+  const calls = [];
+  const vm = vmFor(async (path, options) => { calls.push(options.body); return answer('找店结果'); });
+  vm.searchLocation = { x: 120.15, y: 30.27 };
+  vm.draft = '找附近的火锅店';
+  await vm.submit();
+  assert.deepEqual(calls[0], { query: '找附近的火锅店', x: 120.15, y: 30.27 });
+  assert.equal(vm.searchLocation, null);
+  const message = vm.messages[0];
+  assert.equal(message.body.x, undefined);
+  await vm.send(message.body, message.scope, message.mode);
+  assert.deepEqual(calls[1], { query: '找附近的火锅店' });
 });

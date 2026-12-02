@@ -2,25 +2,54 @@ package com.citymate.controller;
 
 import com.citymate.dto.QueryToolResult;
 import com.citymate.dto.Result;
+import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IQueryToolService;
+import com.citymate.service.IVoucherOrderService;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Fresh, authenticated preview only. Submission uses the existing transaction endpoints. */
+/** Authenticated coupon preview and one-time confirmation ticket. */
 @RestController
 public class AssistantClaimController {
   private final IQueryToolService queries;
+  private final IVoucherOrderService orders;
 
-  public AssistantClaimController(IQueryToolService queries) {
+  public AssistantClaimController(IQueryToolService queries, IVoucherOrderService orders) {
     this.queries = queries;
+    this.orders = orders;
+  }
+
+  @PostMapping("/assistant/claim-ticket")
+  public Result<Map<String, Object>> ticket(
+      @RequestParam Long shopId, @RequestParam Long voucherId) {
+    Result<Map<String, Object>> result = preview(shopId, voucherId);
+    if (Boolean.TRUE.equals(result.getSuccess())) {
+      Map<String, Object> details = result.getData();
+      Object type = details.get("type");
+      if (Boolean.TRUE.equals(details.get("availableAtQuery"))
+          && (Integer.valueOf(0).equals(type) || Integer.valueOf(1).equals(type))) {
+        String terms =
+            VoucherTerms.fingerprint(
+                details.get("shopId"),
+                type,
+                details.get("payCents"),
+                details.get("valueCents"),
+                (String) details.get("title"),
+                (String) details.get("rules"));
+        details.put("claimId", orders.issueClaimTicket(voucherId, (Integer) type, terms));
+      }
+    }
+    return result;
   }
 
   @GetMapping("/assistant/claim-preview")
-  public Result<?> preview(@RequestParam Long shopId, @RequestParam Long voucherId) {
+  public Result<Map<String, Object>> preview(
+      @RequestParam Long shopId, @RequestParam Long voucherId) {
     if (shopId == null || shopId <= 0 || voucherId == null || voucherId <= 0) {
       return Result.fail("店铺或优惠券编号无效");
     }

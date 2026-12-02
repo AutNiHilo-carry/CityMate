@@ -7,6 +7,7 @@ import com.citymate.dto.Result;
 import com.citymate.dto.ShopSearchDTO;
 import com.citymate.dto.UserDTO;
 import com.citymate.entity.Voucher;
+import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IQueryToolService;
 import com.citymate.service.ISeckillService;
 import com.citymate.service.IShopService;
@@ -199,6 +200,10 @@ public class QueryToolServiceImpl implements IQueryToolService {
             || !Long.valueOf(shopId).equals(fresh.getShopId())
             || !Integer.valueOf(1).equals(fresh.getStatus())) {
           continue;
+        }
+        if (Integer.valueOf(1).equals(fresh.getType())
+            && Boolean.TRUE.equals(snapshot.getTermsFrozen())) {
+          VoucherTerms.applyFrozen(fresh, snapshot);
         }
         fresh.setStock(snapshot.getStock());
         fresh.setBeginTime(snapshot.getBeginTime());

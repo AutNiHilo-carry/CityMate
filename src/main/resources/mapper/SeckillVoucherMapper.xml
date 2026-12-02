@@ -26,6 +26,29 @@
         WHERE voucher_id=#{voucherId}
     </update>
 
+    <update id="freezeTerms">
+        UPDATE tb_seckill_activity a JOIN tb_voucher v ON v.id=a.voucher_id
+        SET a.shop_id_snapshot=v.shop_id, a.pay_value_snapshot=v.pay_value,
+            a.actual_value_snapshot=v.actual_value, a.title_snapshot=v.title, a.rules_snapshot=v.rules
+        WHERE a.voucher_id=#{voucherId} AND a.pay_value_snapshot IS NULL
+    </update>
+
+    <sql id="frozenTerms">
+        voucher_id AS id, shop_id_snapshot AS shop_id, 1 AS type, pay_value_snapshot AS pay_value,
+        actual_value_snapshot AS actual_value, title_snapshot AS title, rules_snapshot AS rules
+    </sql>
+
+    <select id="selectFrozenTerms" resultType="com.citymate.entity.Voucher">
+        SELECT <include refid="frozenTerms"/> FROM tb_seckill_activity
+        WHERE voucher_id=#{voucherId} AND pay_value_snapshot IS NOT NULL
+    </select>
+
+    <select id="selectFrozenTermsByIds" resultType="com.citymate.entity.Voucher">
+        SELECT <include refid="frozenTerms"/> FROM tb_seckill_activity
+        WHERE pay_value_snapshot IS NOT NULL AND voucher_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
     <select id="selectPublicationDetails" resultMap="SeckillPublicationMap">
         SELECT sv.*,v.status+0 AS status
         FROM tb_seckill_voucher sv

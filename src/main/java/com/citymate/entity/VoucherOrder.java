@@ -33,6 +33,8 @@ public class VoucherOrder implements Serializable {
 
   /** 创建时应付金额，单位分；历史订单为空时兼容读取当前券价。 */
   private Long payValueSnapshot;
+
+  private Long actualValueSnapshot;
   /** 创建时券标题；后续改名不应改写该历史快照。 */
   private String titleSnapshot;
   /** 创建时使用规则。 */

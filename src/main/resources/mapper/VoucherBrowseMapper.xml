@@ -1,31 +1,42 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.citymate.mapper.VoucherBrowseMapper">
+    <sql id="effectiveTitle">
+        CASE WHEN v.type=1 AND a.pay_value_snapshot IS NOT NULL THEN a.title_snapshot ELSE v.title END
+    </sql>
+    <sql id="effectiveTerms">
+        <include refid="effectiveTitle"/> AS title,
+        CASE WHEN v.type=1 AND a.pay_value_snapshot IS NOT NULL THEN a.rules_snapshot ELSE v.rules END AS rules,
+        CASE WHEN v.type=1 AND a.pay_value_snapshot IS NOT NULL THEN a.pay_value_snapshot ELSE v.pay_value END AS pay_value,
+        CASE WHEN v.type=1 AND a.pay_value_snapshot IS NOT NULL THEN a.actual_value_snapshot ELSE v.actual_value END AS actual_value
+    </sql>
     <sql id="criteria">
         FROM tb_voucher v
         INNER JOIN tb_shop s ON s.id = v.shop_id
+        LEFT JOIN tb_seckill_activity a ON a.voucher_id = v.id
         WHERE v.status = 1
         <if test="typeId != null">AND s.type_id = #{typeId}</if>
         <if test="shopId != null">AND v.shop_id = #{shopId}</if>
         <if test="keyword != null">
             AND (s.name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
-                OR v.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                OR (<include refid="effectiveTitle"/>) LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
                 OR v.sub_title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
         </if>
     </sql>
     <select id="search" resultType="com.citymate.dto.VoucherOffer">
-        SELECT v.id, v.shop_id, v.title, v.sub_title, v.rules, v.pay_value,
-               v.actual_value, v.type, v.status, s.name AS shop_name,
+        SELECT v.id, v.shop_id, v.sub_title, <include refid="effectiveTerms"/>,
+               v.type, v.status, s.name AS shop_name,
                sv.stock, sv.begin_time, sv.end_time
         FROM tb_voucher v
         INNER JOIN tb_shop s ON s.id = v.shop_id
         LEFT JOIN tb_seckill_voucher sv ON sv.voucher_id = v.id
+        LEFT JOIN tb_seckill_activity a ON a.voucher_id = v.id
         WHERE v.status = 1
         <if test="typeId != null">AND s.type_id = #{typeId}</if>
         <if test="shopId != null">AND v.shop_id = #{shopId}</if>
         <if test="keyword != null">
             AND (s.name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
-                OR v.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                OR (<include refid="effectiveTitle"/>) LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
                 OR v.sub_title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
         </if>
         ORDER BY v.id DESC
@@ -42,11 +53,12 @@
         ORDER BY s.name, s.id LIMIT 201
     </select>
     <select id="find" resultType="com.citymate.dto.VoucherOffer">
-        SELECT v.id, v.shop_id, v.title, v.rules, v.pay_value, v.actual_value,
+        SELECT v.id, v.shop_id, <include refid="effectiveTerms"/>,
                v.type, v.status, sv.stock, sv.begin_time, sv.end_time
         FROM tb_voucher v
         INNER JOIN tb_shop s ON s.id = v.shop_id
         LEFT JOIN tb_seckill_voucher sv ON sv.voucher_id = v.id
+        LEFT JOIN tb_seckill_activity a ON a.voucher_id = v.id
         WHERE v.id = #{voucherId} AND v.shop_id = #{shopId} AND v.status = 1
     </select>
 </mapper>

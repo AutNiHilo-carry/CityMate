@@ -3,6 +3,7 @@ package com.citymate.service.impl;
 import com.citymate.dto.Result;
 import com.citymate.dto.VoucherOffer;
 import com.citymate.mapper.VoucherBrowseMapper;
+import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IVoucherBrowseService;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -23,13 +24,19 @@ public class VoucherBrowseService implements IVoucherBrowseService {
 
   public Result search(String keyword, Long typeId, Long shopId, Integer page, Integer size) {
     String text = keyword == null ? "" : keyword.trim();
-    if (text.length() > 100 || invalidId(typeId) || invalidId(shopId)
-        || page == null || page < 1 || page > 10000
-        || size == null || size < 1 || size > 20) {
+    if (text.length() > 100
+        || invalidId(typeId)
+        || invalidId(shopId)
+        || page == null
+        || page < 1
+        || page > 10000
+        || size == null
+        || size < 1
+        || size > 20) {
       return Result.fail("搜索条件无效，关键词最多100字，每页最多20条");
     }
-    String escaped = text.isEmpty() ? null
-        : text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    String escaped =
+        text.isEmpty() ? null : text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     Long total = mapper.count(escaped, typeId, shopId);
     List<VoucherOffer> rows = mapper.search(escaped, typeId, shopId, size, (page - 1) * size);
     for (VoucherOffer row : rows) {
@@ -71,6 +78,7 @@ public class VoucherBrowseService implements IVoucherBrowseService {
     data.put("type", row.getType());
     data.put("payCents", row.getPayValue());
     data.put("valueCents", row.getActualValue());
+    data.put("termsFingerprint", VoucherTerms.fingerprint(row));
     data.put("beginTime", row.getBeginTime() == null ? null : row.getBeginTime().toString());
     data.put("endTime", row.getEndTime() == null ? null : row.getEndTime().toString());
     data.put("availableAtQuery", row.getOrderable());
@@ -80,9 +88,14 @@ public class VoucherBrowseService implements IVoucherBrowseService {
 
   private void setAvailability(VoucherOffer row) {
     LocalDateTime now = LocalDateTime.now();
-    row.setOrderable(Objects.equals(row.getType(), 0)
-        || (Objects.equals(row.getType(), 1) && row.getStock() != null && row.getStock() > 0
-            && row.getBeginTime() != null && row.getEndTime() != null
-            && !now.isBefore(row.getBeginTime()) && !now.isAfter(row.getEndTime())));
+    row.setOrderable(
+        Objects.equals(row.getType(), 0)
+            || (Objects.equals(row.getType(), 1)
+                && row.getStock() != null
+                && row.getStock() > 0
+                && row.getBeginTime() != null
+                && row.getEndTime() != null
+                && !now.isBefore(row.getBeginTime())
+                && !now.isAfter(row.getEndTime())));
   }
 }

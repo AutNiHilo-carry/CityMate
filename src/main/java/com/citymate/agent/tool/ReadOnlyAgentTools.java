@@ -91,13 +91,22 @@ public class ReadOnlyAgentTools {
       if (!supports(name)) {
         return error("INVALID_ARGUMENT");
       }
-      if ("searchShops".equals(name) && (args.containsKey("x") || args.containsKey("y"))) {
+      boolean searchingShops = "searchShops".equals(name);
+      if (searchingShops && (args.containsKey("x") || args.containsKey("y"))) {
         if (scope.getX() == null
             || scope.getY() == null
             || !sameCoordinate(args.get("x"), scope.getX())
             || !sameCoordinate(args.get("y"), scope.getY())) {
           return error("LOCATION_REQUIRED");
         }
+      }
+      if (searchingShops && "distance".equals(args.get("sort")) && !args.containsKey("x")) {
+        if (scope.getX() == null || scope.getY() == null) {
+          return error("LOCATION_REQUIRED");
+        }
+        args = new LinkedHashMap<>(args);
+        args.put("x", scope.getX());
+        args.put("y", scope.getY());
       }
       if ("listShopVouchers".equals(name)
           && scope.getShopId() != null

@@ -77,8 +77,12 @@
 .ai-composer-area { padding: 16px 24px 17px; border-top: 1px solid #f0f0e9; }
 .ai-composer-area > form { border: 1px solid #e5e5db; border-radius: 13px; padding: 12px 14px; background: #fff; }
 .ai-composer-area > form:focus-within { border-color: #eab797; box-shadow: 0 0 0 3px #fff8f1; }
-.ai-current-scope { color: #9a978a; font-size: 10px; display: flex; gap: 5px; align-items: center; padding-bottom: 7px; }
+.ai-scope-row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; padding-bottom: 7px; }
+.ai-current-scope { color: #9a978a; font-size: 10px; display: flex; gap: 5px; align-items: center; min-width: 0; }
 .ai-current-scope > span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.ai-search-location { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex-shrink: 0; font-size: 11px; color: #515a67; }
+.ai-search-location button { white-space: nowrap; }
+.ai-location-notice { margin: 0 0 6px; font-size: 12px; color: #515a67; }
 .ai-composer-area textarea { display: block; width: 100%; resize: vertical; min-height: 66px; max-height: 180px; padding: 2px 0; border: 0; background: transparent; font-size: 13px; line-height: 1.7; color: var(--ink); }
 .ai-composer-area textarea:focus-visible { outline: none; }
 .ai-composer-area textarea::placeholder { color: #b2b0a6; }

@@ -17,7 +17,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
  const vouchers=[{shopId:'1',voucherId:'101',title:'午市代金券',payCents:4500},{shopId:'1',voucherId:'102',title:'价格待核对的券'}];
  const observations=(includeShops=true)=>[...(includeShops?[{tool:'searchShops',result:{status:'OK',data:{items:shops}}}]:[]),{tool:'listShopVouchers',result:{status:'OK',data:{items:vouchers}}}];
  const answer=(all=true)=>({status:'ANSWERED',answered:true,answer:'运河茶餐厅人均约50元。查到一张45元的午市代金券，使用前请确认规则。',observations:observations(all),sources:[{sourceKey:'platform-faq',version:4,title:'优惠券使用说明'}],steps:[{tool:'searchShops',status:'OK'},{tool:'listShopVouchers',status:'OK'}]});
- let browser,releaseSlow;const checks=[],errors=[],queries=[],writes=[];let failNext=false;
+ let browser,releaseSlow;const checks=[],errors=[],queries=[],writes=[];let failNext=false;const claimReads=[],claimSubmissions=[];
  try{
   browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
   const context=await browser.newContext();await context.addInitScript(()=>sessionStorage.setItem('token','ai-journey-fixture'));
@@ -31,10 +31,22 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
     if(body.query==='帮我找午餐')return reply(r,{status:'NEEDS_CLARIFICATION',answered:false,answer:'你想在哪个商圈用餐？',observations:[],sources:[]});
     return reply(r,answer(!body.shopId));
    }
-   if(req.method()!=='GET'){writes.push(p);return r.abort();}
+   if(p==='/api/voucher-order/ordinary/101'&&req.method()==='POST'){
+    assert.equal(new URL(req.url()).searchParams.get('claimId'),'9223372036854775807');
+    claimSubmissions.push(p);return r.fulfill({status:503,json:{success:false}});
+   }
+   if(req.method()!=='GET'&&p!=='/api/assistant/claim-ticket'){writes.push(p);return r.abort();}
+   if(p==='/api/voucher-order/9223372036854775807'){
+    claimReads.push(p);return reply(r,{id:'9223372036854775807',status:2});
+   }
    if(p==='/api/user/me')return reply(r,{id:'1',nickName:'测试用户'});
    if(p==='/api/shop/catalog')return reply(r,shops.map(s=>({id:s.shopId,name:s.name})));
-   if(p==='/api/assistant/claim-preview')return reply(r,{shopId:'1',voucherId:'101',type:0,title:'午市代金券',rules:'工作日午市使用，不与其他优惠叠加。',payCents:4500,valueCents:5000,availableAtQuery:true});
+   if(p==='/api/assistant/claim-preview'||p==='/api/assistant/claim-ticket'){
+    const voucherId=new URL(req.url()).searchParams.get('voucherId');
+    return reply(r,{shopId:'1',voucherId,type:0,claimId:p.endsWith('ticket')?'9223372036854775807':undefined,
+      title:vouchers.find(v=>v.voucherId===voucherId)?.title,
+      rules:'工作日午市使用，不与其他优惠叠加。',payCents:4500,valueCents:5000,availableAtQuery:true});
+   }
    if(p==='/api/knowledge/sources/platform-faq')return reply(r,{content:'使用前请确认适用日期和店铺。<script>window.__sourceScript=1</script>'});
    throw new Error('Unexpected API '+p);
   });
@@ -116,6 +128,40 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
   await page.waitForFunction(()=>!document.querySelector('.ai-exchange:last-child .ai-pending'));
   assert.equal(queries.at(-1).body.query,'修改后的完整问题');
   checks.push('long questions switch to explicit editing rather than silent truncation');
+  await page.setViewportSize({width:1280,height:900});
+  const locate=page.getByRole('button',{name:'用当前位置找店',exact:true});
+  await context.setGeolocation({longitude:120.15,latitude:30.27});
+  await context.grantPermissions(['geolocation']);
+  await locate.click();
+  await page.getByText('位置仅用于下一次找店提问',{exact:true}).waitFor();
+  await input.fill('找附近的火锅店');
+  await page.getByRole('button',{name:'发送问题',exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('.ai-exchange:last-child .ai-pending'));
+  assert.equal(queries.at(-1).body.x,120.15);assert.equal(queries.at(-1).body.y,30.27);
+  await locate.waitFor();
+  checks.push('browser geolocation requires a click and applies to one query');
+  await context.clearPermissions();
+  await locate.click();
+  await page.getByText('未能获取位置，可以直接在问题中填写商圈。',{exact:true}).waitFor();
+  await input.fill('找运河商圈的火锅店');
+  await page.getByRole('button',{name:'发送问题',exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('.ai-exchange:last-child .ai-pending'));
+  assert.equal(queries.at(-1).body.x,undefined);assert.equal(queries.at(-1).body.y,undefined);
+  checks.push('denied geolocation still allows neighborhood search');
+  const currentAnswer=page.locator('.ai-exchange').last();
+  const firstCoupon=currentAnswer.locator('.ai-business-card').filter({hasText:'午市代金券'});
+  const secondCoupon=currentAnswer.locator('.ai-business-card').filter({hasText:'价格待核对的券'});
+  await firstCoupon.getByRole('button',{name:'查看并确认领取',exact:true}).click();
+  await page.getByRole('button',{name:'确认创建待付款订单',exact:true}).click();
+  const claim=page.locator('.ai-claim-result').filter({hasText:'午市代金券'});
+  await claim.getByText(/提交结果未确认/).waitFor();
+  await secondCoupon.getByRole('button',{name:'查看并确认领取',exact:true}).click();
+  await page.getByRole('heading',{name:'确认领取：价格待核对的券',exact:true}).waitFor();
+  await claim.getByRole('button',{name:'刷新状态',exact:true}).click();
+  await claim.getByText(/订单已领取/).waitFor();
+  assert.deepEqual(claimSubmissions,['/api/voucher-order/ordinary/101']);
+  assert.deepEqual(claimReads,['/api/voucher-order/9223372036854775807']);
+  checks.push('another coupon can be previewed while the first uncertain claim remains recoverable without another write');
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({checkedAt:new Date().toISOString(),checks,pageErrors:errors,readOnlyModelRequests:queries.length,blockedBusinessWrites:writes,realModelCalls:0,realBusinessWrites:0,apiFixtures:true,failures:0},null,2));
   console.log(JSON.stringify({checks:checks.length,failures:0,realModelCalls:0,realBusinessWrites:0}));

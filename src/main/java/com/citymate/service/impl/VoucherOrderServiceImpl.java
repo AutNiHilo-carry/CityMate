@@ -9,8 +9,11 @@ import com.citymate.entity.Voucher;
 import com.citymate.entity.VoucherOrder;
 import com.citymate.enums.OrderStatus;
 import com.citymate.enums.VoucherType;
+import com.citymate.mapper.SeckillVoucherMapper;
+import com.citymate.mapper.VoucherMapper;
 import com.citymate.mapper.VoucherOrderMapper;
 import com.citymate.reliability.RedisScripts;
+import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IOrderLifecycleService;
 import com.citymate.service.ISeckillService;
 import com.citymate.service.ISeckillVoucherService;
@@ -36,8 +39,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * 服务实现类
@@ -54,37 +59,37 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
   private boolean mockPaymentEnabled;
 
   @Resource
-
   private ISeckillVoucherService seckillVoucherService;
 
   @Resource
+  private SeckillVoucherMapper seckillVoucherMapper;
 
+  @Resource
+  private VoucherMapper voucherMapper;
+
+  @Resource
   private IVoucherService voucherService;
 
   @Resource
-
   private RedisIdWorker redisIdWorker;
 
   @Resource
-
   private RedissonClient redissonClient;
 
   @Resource
-
   private StringRedisTemplate stringRedisTemplate;
 
   @Resource
-
   private TransactionTemplate transactionTemplate;
 
   @Resource
-
   private IOrderLifecycleService lifecycle;
 
   private static final DefaultRedisScript<Long> SECKILL_SCRIPT = RedisScripts.number("seckill.lua");
+  private static final DefaultRedisScript<Long> CONSUME_CLAIM_TICKET =
+      RedisScripts.number("consume-claim-ticket.lua");
 
   @Resource
-
   private ISeckillService coordinator;
 
   @Override
@@ -122,9 +127,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
           if (!deducted) {
             throw new IllegalStateException("库存不足，保留消息核对");
           }
-          Voucher voucher = voucherService.getById(voucherId);
+          Voucher voucher = seckillVoucherMapper.selectFrozenTerms(voucherId);
           if (voucher == null) {
-            throw new IllegalStateException("商品不存在，保留消息核对");
+            throw new IllegalStateException("活动条款快照不存在，保留消息核对");
           }
           snapshot(voucherOrder, voucher);
           voucherOrder.setStatus(initialOrderStatus(voucher));
@@ -141,32 +146,117 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
   private MeterRegistry metrics;
 
   @Override
+  public String issueClaimTicket(long voucherId, int type, String termsFingerprint) {
+    long orderId = redisIdWorker.nextId("order");
+    stringRedisTemplate
+        .opsForValue()
+        .set(
+            "assistant:claim:" + orderId,
+            claimTicketOwner(voucherId, type) + termsFingerprint,
+            10,
+            TimeUnit.MINUTES);
+    return Long.toString(orderId);
+  }
+
+  private String claimResultKey(long claimId, VoucherType type) {
+    long userId = UserHolder.getUser().getId();
+    return "assistant:claim-result:" + userId + ":" + type.getCode() + ":" + claimId;
+  }
+
+  @Override
+  public Long resolveClaimOrderId(Long claimId, VoucherType type) {
+    String result = stringRedisTemplate.opsForValue().get(claimResultKey(claimId, type));
+    return result == null ? claimId : Long.valueOf(result);
+  }
+
+  private Result reusedOrder(Long claimId, VoucherType type, long orderId) {
+    if (claimId != null) {
+      stringRedisTemplate.opsForValue().setIfAbsent(
+          claimResultKey(claimId, type), Long.toString(orderId), 7, TimeUnit.DAYS);
+    }
+    return Result.ok(orderId);
+  }
+
+  private String claimTicketOwner(long voucherId, int type) {
+    return UserHolder.getUser().getId() + ":" + voucherId + ":" + type + ":";
+  }
+
+  private void verifyCheckoutTerms(Voucher voucher, Long claimId, String expectedTerms) {
+    if (voucher == null) {
+      throw termsChanged();
+    }
+    String current = VoucherTerms.fingerprint(voucher);
+    if (expectedTerms != null && !current.equals(expectedTerms)) {
+      throw termsChanged();
+    }
+    if (claimId != null) {
+      consumeClaimTicket(voucher, claimId, current);
+    }
+  }
+
+  private static ResponseStatusException termsChanged() {
+    return new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "券价或规则已变化，请核对后重新确认");
+  }
+
+  private void consumeClaimTicket(Voucher voucher, long claimId, String current) {
+    Long consumed =
+        stringRedisTemplate.execute(
+            CONSUME_CLAIM_TICKET,
+            Collections.singletonList("assistant:claim:" + claimId),
+            claimTicketOwner(voucher.getId(), voucher.getType()),
+            current);
+    if (Long.valueOf(2L).equals(consumed)) {
+      throw termsChanged();
+    }
+    if (!Long.valueOf(1L).equals(consumed)) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "确认已失效或已提交，请核对领取进度");
+    }
+  }
+
+  @Override
   public Result seckillVoucher(Long voucherId) {
+    return seckillVoucher(voucherId, null, null);
+  }
+
+  @Override
+  public Result seckillVoucher(Long voucherId, Long claimId, String expectedTerms) {
     if (voucherId == null || voucherId <= 0) {
       return Result.fail("秒杀券参数无效");
     }
+    if (claimId != null || expectedTerms != null) {
+      verifyCheckoutTerms(
+          seckillVoucherMapper.selectFrozenTerms(voucherId), claimId, expectedTerms);
+    }
     Long userId = UserHolder.getUser().getId();
-    long orderId = redisIdWorker.nextId("order");
-    // 1.执行lua脚本
+    long orderId = claimId == null ? redisIdWorker.nextId("order") : claimId;
+    List<String> keys =
+        new ArrayList<>(
+            Arrays.asList(
+                "seckill:stock:" + voucherId,
+                "seckill:order:" + voucherId,
+                "stream.orders",
+                "seckill:activity:" + voucherId,
+                "seckill:requests:" + voucherId,
+                "seckill:request:" + orderId));
+    if (claimId != null) {
+      keys.add(claimResultKey(claimId, VoucherType.SECKILL));
+    }
     long started = System.nanoTime();
     Long result;
     try {
       result =
           stringRedisTemplate.execute(
               SECKILL_SCRIPT,
-              Arrays.asList(
-                  "seckill:stock:" + voucherId,
-                  "seckill:order:" + voucherId,
-                  "stream.orders",
-                  "seckill:activity:" + voucherId,
-                  "seckill:requests:" + voucherId,
-                  "seckill:request:" + orderId),
+              keys,
               voucherId.toString(),
               userId.toString(),
               String.valueOf(orderId));
     } catch (RuntimeException unavailable) {
       if (metrics != null) {
         metrics.counter("hmdp.seckill.admissions", "result", "transport_error").increment();
+      }
+      if (claimId != null) {
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "领取结果未确认", unavailable);
       }
       return Result.fail("订单服务暂时不可用，请稍后查询订单状态");
     } finally {
@@ -182,6 +272,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
           .increment();
     }
     if (result == null) {
+      if (claimId != null) {
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "领取结果未确认");
+      }
       return Result.fail("订单服务暂时不可用");
     }
     int admissionCode = result.intValue();
@@ -189,12 +282,18 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     if (admissionCode != 0) {
       // 2.1.不为0 ，代表没有购买资格
       if (admissionCode == 2) {
+        if (claimId != null) {
+          Long resolved = resolveClaimOrderId(claimId, VoucherType.SECKILL);
+          if (!claimId.equals(resolved)) {
+            return Result.ok(resolved);
+          }
+        }
         Object original =
             stringRedisTemplate
                 .opsForHash()
                 .get("seckill:requests:" + voucherId, userId.toString());
         if (original != null) {
-          return Result.ok(Long.parseLong(original.toString()));
+          return reusedOrder(claimId, VoucherType.SECKILL, Long.parseLong(original.toString()));
         }
         VoucherOrder existing =
             query()
@@ -204,7 +303,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 .last("LIMIT 1")
                 .one();
         if (existing != null) {
-          return Result.ok(existing.getId());
+          return reusedOrder(claimId, VoucherType.SECKILL, existing.getId());
         }
         return Result.fail("已有抢购资格，请查询处理状态");
       }
@@ -217,6 +316,15 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
 
   @Override
   public Result orderOrdinaryVoucher(Long voucherId) {
+    return orderOrdinaryVoucher(voucherId, null, null);
+  }
+
+  @Override
+  public Result orderOrdinaryVoucher(Long voucherId, Long claimId, String expectedTerms) {
+    if (voucherId == null || voucherId <= 0) {
+      return Result.fail("普通券参数无效");
+    }
+    boolean verifyTerms = claimId != null || expectedTerms != null;
     Long userId = UserHolder.getUser().getId();
     RLock lock = redissonClient.getLock("lock:order:ordinary:" + userId);
     if (!lock.tryLock()) {
@@ -227,7 +335,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
           tx -> {
             baseMapper.insertOrdinarySlot(userId, voucherId);
             baseMapper.lockOrdinarySlot(userId, voucherId);
-            Voucher voucher = voucherService.getById(voucherId);
+            Voucher voucher =
+                verifyTerms
+                    ? voucherMapper.selectForCheckout(voucherId)
+                    : voucherService.getById(voucherId);
             if (voucher == null
                 || voucher.getStatus() == null
                 || voucher.getStatus() != 1
@@ -235,6 +346,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 || !VoucherType.ORDINARY.matches(voucher.getType())) {
               tx.setRollbackOnly();
               return Result.fail("普通券不存在或已下架");
+            }
+            if (verifyTerms) {
+              verifyCheckoutTerms(voucher, claimId, expectedTerms);
             }
             VoucherOrder existing =
                 query()
@@ -245,10 +359,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     .last("LIMIT 1")
                     .one();
             if (existing != null) {
-              return Result.ok(existing.getId());
+              return reusedOrder(claimId, VoucherType.ORDINARY, existing.getId());
             }
             VoucherOrder order = new VoucherOrder();
-            order.setId(redisIdWorker.nextId("order"));
+            order.setId(claimId == null ? redisIdWorker.nextId("order") : claimId);
             order.setUserId(userId);
             order.setVoucherId(voucherId);
             snapshot(order, voucher);
@@ -472,6 +586,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
   private static void snapshot(VoucherOrder order, Voucher voucher) {
     order.setShopIdSnapshot(voucher.getShopId());
     order.setPayValueSnapshot(voucher.getPayValue());
+    order.setActualValueSnapshot(voucher.getActualValue());
     order.setTitleSnapshot(voucher.getTitle());
     order.setRulesSnapshot(voucher.getRules());
     order.setVoucherTypeSnapshot(voucher.getType());

@@ -29,7 +29,7 @@
     "type": "function",
     "function": {
       "name": "searchShops",
-      "description": "按真实分类与条件查店；人均价格单位元，评分使用十分制；附近查询仅可用用户明确提供的坐标",
+      "description": "按真实分类与条件查店；人均价格单位元，评分使用十分制；用户授权后可设 sort 为 distance，由服务端使用授权位置",
       "parameters": {
         "type": "object",
         "properties": {

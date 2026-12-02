@@ -16,4 +16,6 @@ public interface VoucherMapper extends BaseMapper<Voucher> {
   List<Voucher> queryVoucherOfShop(@Param("shopId") Long shopId);
 
   List<Long> selectActiveVoucherIds(@Param("shopId") Long shopId);
+
+  Voucher selectForCheckout(@Param("voucherId") Long voucherId);
 }

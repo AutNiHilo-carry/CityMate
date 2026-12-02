@@ -7,6 +7,7 @@ import com.citymate.entity.SeckillVoucher;
 import com.citymate.entity.Voucher;
 import com.citymate.mapper.SeckillVoucherMapper;
 import com.citymate.mapper.VoucherMapper;
+import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IBusinessOutboxService;
 import com.citymate.service.ISeckillVoucherService;
 import com.citymate.service.IShopService;
@@ -76,6 +77,13 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
     for (SeckillVoucher activity : seckillVoucherService.listByIds(catalog.getIds())) {
       activities.put(activity.getVoucherId(), activity);
     }
+    Map<Long, Voucher> frozenTerms = new HashMap<>();
+    if (!activities.isEmpty()) {
+      for (Voucher terms :
+          seckillVoucherMapper.selectFrozenTermsByIds(new ArrayList<>(activities.keySet()))) {
+        frozenTerms.put(terms.getId(), terms);
+      }
+    }
     LocalDateTime now = LocalDateTime.now();
     for (Long id : catalog.getIds()) {
       Voucher voucher =
@@ -85,6 +93,10 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
           || !Objects.equals(voucher.getStatus(), 1)
           || !Objects.equals(voucher.getShopId(), shopId)) {
         continue;
+      }
+      Voucher terms = frozenTerms.get(id);
+      if (Objects.equals(voucher.getType(), 1) && terms != null) {
+        VoucherTerms.applyFrozen(voucher, terms);
       }
       SeckillVoucher activity = activities.get(id);
       if (activity != null) {

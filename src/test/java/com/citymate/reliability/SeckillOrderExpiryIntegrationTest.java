@@ -107,7 +107,6 @@ class SeckillOrderExpiryIntegrationTest {
             + "VALUES(?,1,TIMESTAMPADD(HOUR,-1,NOW()),TIMESTAMPADD(DAY,1,NOW()))",
         SKU);
     jdbc.update("INSERT INTO tb_seckill_activity(voucher_id,total_stock) VALUES(?,1)", SKU);
-    assertTrue(coordinator.publishActivity(SKU).getSuccess());
     user(USER);
   }
 
@@ -125,6 +124,7 @@ class SeckillOrderExpiryIntegrationTest {
   }
 
   private MapRecord<String, Object, Object> admit() {
+    assertTrue(coordinator.publishActivity(SKU).getSuccess());
     Result accepted = orders.seckillVoucher(SKU);
     assertTrue(accepted.getSuccess());
     orderId = ((Number) accepted.getData()).longValue();

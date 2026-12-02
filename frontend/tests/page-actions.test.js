@@ -4,7 +4,7 @@ import { pageVm, deferred } from "./page-harness.js";
 
 const voucher = { id: "10", shopId: "4", title: "old", type: 0, payValue: 500 };
 const preview = { voucherId: "10", shopId: "4", type: 0, title: "new", rules: "rule",
-  payCents: 500, valueCents: 1000, availableAtQuery: true };
+  payCents: 500, valueCents: 1000, availableAtQuery: true, termsFingerprint: 'a'.repeat(64) };
 
 test("opening a voucher confirmation refreshes price and rules without writing", async () => {
   const calls=[];
@@ -23,7 +23,11 @@ test("double confirmation sends only one POST and repeated calls with no dialog 
   let posts=0;
   let previews=0;
   const vm=pageVm(async (path, options) => {
-    if (options?.method === "POST") { posts++; return {data:"42"}; }
+    if (options?.method === "POST") {
+      assert.equal(options.params.expectedTerms, preview.termsFingerprint);
+      posts++;
+      return {data:"42"};
+    }
     return {data: ++previews===1 ? preview : await pending.promise};
   });
   vm.user={id:"1"};

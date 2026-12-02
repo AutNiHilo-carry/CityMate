@@ -878,13 +878,17 @@ app = new Vue({
           this.notify("优惠价格或规则已更新，请查看后再次确认", "error");
           return;
         }
+        if (!/^[a-f0-9]{64}$/.test(fresh.termsFingerprint || "")) {
+          this.notify("暂时无法核对优惠条款，请稍后重试", "error");
+          return;
+        }
         this.dialog = null;
         submitted = true;
         const result = await api(
           "/voucher-order/" +
             (voucher.type ? "seckill/" : "ordinary/") +
             voucher.id,
-          { method: "POST" },
+          { method: "POST", params: { expectedTerms: fresh.termsFingerprint } },
         );
         location.assign(
           "/orders.html" +
@@ -895,6 +899,13 @@ app = new Vue({
       } catch (error) {
         if (!submitted) {
           this.showError(error);
+          return;
+        }
+        if (error.status === 412) {
+          if (this.user && String(this.user.id) === dialog.identity) {
+            this.dialog = dialog;
+            this.notify("券价或规则已变化，请再次核对", "error");
+          }
           return;
         }
         if (!error.status || error.status >= 500) {

@@ -20,6 +20,7 @@ import com.citymate.entity.VoucherOrder;
 import com.citymate.service.IBlogService;
 import com.citymate.service.IFollowService;
 import com.citymate.service.IShopService;
+import com.citymate.service.IVoucherBrowseService;
 import com.citymate.service.IVoucherOrderService;
 import com.citymate.service.impl.BusinessOutboxServiceImpl;
 import com.citymate.service.impl.MediaServiceImpl;
@@ -75,6 +76,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,6 +85,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -97,6 +100,7 @@ class ReliabilityIntegrationTest {
   @Autowired IFollowService follows;
   @Autowired BusinessOutboxServiceImpl outbox;
   @Autowired IShopService shops;
+  @Autowired IVoucherBrowseService voucherBrowse;
   @Autowired ApplicationContext context;
   @Autowired TransactionTemplate transactions;
   @Autowired RedissonClient redisson;
@@ -444,18 +448,26 @@ class ReliabilityIntegrationTest {
         2,
         jdbc.queryForObject(
             "SELECT COUNT(*) FROM tb_voucher_order WHERE user_id=? AND voucher_id IN (?,?)",
-            Integer.class, buyerId, SKU, OTHER));
+            Integer.class,
+            buyerId,
+            SKU,
+            OTHER));
     assertEquals(
         2,
         jdbc.queryForObject(
             "SELECT COUNT(*) FROM tb_seckill_reservation "
                 + "WHERE user_id=? AND voucher_id IN (?,?) AND state='SUCCESS' AND attempts=0",
-            Integer.class, buyerId, SKU, OTHER));
+            Integer.class,
+            buyerId,
+            SKU,
+            OTHER));
     assertEquals(
         2,
         jdbc.queryForObject(
             "SELECT COUNT(*) FROM tb_seckill_voucher WHERE voucher_id IN (?,?) AND stock=0",
-            Integer.class, SKU, OTHER));
+            Integer.class,
+            SKU,
+            OTHER));
   }
 
   @Test
@@ -547,6 +559,166 @@ class ReliabilityIntegrationTest {
     assertTrue(coordinator.recoverActivity(SKU).getSuccess());
     assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
     assertEquals(accepted.getData(), orders.seckillVoucher(SKU).getData());
+  }
+
+  @Test
+  void assistantOrdinaryTicketTracksNewOrderInsteadOfTheCancelledOrder() {
+    jdbc.update("UPDATE tb_voucher SET type=0,pay_value=100 WHERE id=?", SKU);
+    user(24001);
+    long historical = ((Number) orders.orderOrdinaryVoucher(SKU).getData()).longValue();
+    assertTrue(orders.cancelUnpaidOrdinaryOrder(historical).getSuccess());
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 0, checkoutTerms(SKU)));
+    assertFalse(orders.queryMyOrder(ticket).getSuccess());
+    assertEquals(historical, ((VoucherOrder) orders.queryMyVoucherOrder(SKU).getData()).getId());
+
+    user(24002);
+    assertThrows(
+        ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(SKU, ticket, null));
+    user(24001);
+    jdbc.update("UPDATE tb_voucher SET type=0 WHERE id=?", OTHER);
+    assertThrows(
+        ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(OTHER, ticket, null));
+    assertThrows(ResponseStatusException.class, () -> orders.seckillVoucher(SKU, ticket, null));
+    assertEquals(ticket, orders.orderOrdinaryVoucher(SKU, ticket, null).getData());
+    assertTrue(orders.queryMyOrder(ticket).getSuccess());
+    assertThrows(
+        ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(SKU, ticket, null));
+  }
+
+  @Test
+  void assistantSeckillTicketIsTheReservationAndAlreadyUsedTicketCannotSpendStockAgain() {
+    user(24001);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 1, checkoutTerms(SKU)));
+    assertEquals(ticket, orders.seckillVoucher(SKU, ticket, null).getData());
+    Map<?, ?> request = (Map<?, ?>) coordinator.queryReservationStatus(ticket, 24001L).getData();
+    assertEquals("PROCESSING", request.get("state"));
+    assertFalse(coordinator.queryReservationStatus(ticket, 24002L).getSuccess());
+    assertThrows(ResponseStatusException.class, () -> orders.seckillVoucher(SKU, ticket, null));
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(1L, redis.opsForStream().size("stream.orders"));
+  }
+
+  @Test
+  void assistantOrdinaryRetryCanLocateReusedOrderThroughTheConfirmationNumber() {
+    jdbc.update("UPDATE tb_voucher SET type=0,pay_value=100 WHERE id=?", SKU);
+    user(24001);
+    long original = ((Number) orders.orderOrdinaryVoucher(SKU).getData()).longValue();
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 0, checkoutTerms(SKU)));
+    assertNotEquals(original, ticket);
+    assertFalse(orders.queryMyOrder(ticket).getSuccess());
+    assertEquals(original, orders.orderOrdinaryVoucher(SKU, ticket, null).getData());
+    assertThrows(
+        ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(SKU, ticket, null));
+
+    String path = "/voucher-order/" + ticket + "?claim=true";
+    Map<?, ?> receipt = queryClaimAs(path, 24001);
+    assertEquals(Boolean.TRUE, receipt.get("success"));
+    assertEquals(Long.toString(original), ((Map<?, ?>) receipt.get("data")).get("id").toString());
+    assertEquals(Boolean.FALSE, queryClaimAs(path, 24002).get("success"));
+    assertEquals(1L, jdbc.queryForObject(
+        "SELECT COUNT(*) FROM tb_voucher_order WHERE voucher_id=?", Long.class, SKU));
+  }
+
+  @Test
+  void assistantSeckillRetryCanLocateExistingReservationWithoutSpendingStockAgain() {
+    user(24001);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 1, checkoutTerms(SKU)));
+    long original = ((Number) orders.seckillVoucher(SKU).getData()).longValue();
+    assertNotEquals(original, ticket);
+    assertEquals(original, orders.seckillVoucher(SKU, ticket, null).getData());
+    assertThrows(ResponseStatusException.class, () -> orders.seckillVoucher(SKU, ticket, null));
+    String path = "/voucher-order/requests/" + ticket + "?claim=true";
+    Map<?, ?> receipt = queryClaimAs(path, 24001);
+    assertEquals(Boolean.TRUE, receipt.get("success"));
+    assertEquals(Long.toString(original), ((Map<?, ?>) receipt.get("data")).get("order_id"));
+    assertEquals(Boolean.FALSE, queryClaimAs(path, 24002).get("success"));
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(1L, redis.opsForStream().size("stream.orders"));
+  }
+
+  private Map<?, ?> queryClaimAs(String path, long userId) {
+    String token = "claim-recovery-test-" + userId;
+    redis.opsForHash().put("login:token:" + token, "id", Long.toString(userId));
+    HttpHeaders headers = new HttpHeaders();
+    headers.set("authorization", token);
+    return http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), Map.class).getBody();
+  }
+
+  private Map<?, ?> checkoutPreview(long voucherId) {
+    return (Map<?, ?>) voucherBrowse.preview(1L, voucherId).getData();
+  }
+
+  private String checkoutTerms(long voucherId) {
+    return (String) checkoutPreview(voucherId).get("termsFingerprint");
+  }
+
+  @Test
+  void ordinaryCheckoutRejectsChangedPriceAndRulesBeforeWritingAnOrder() {
+    jdbc.update("UPDATE tb_voucher SET type=0,pay_value=30 WHERE id=?", SKU);
+    user(24001);
+    String firstTerms = checkoutTerms(SKU);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 0, firstTerms));
+    jdbc.update("UPDATE tb_voucher SET pay_value=40,rules='new rules' WHERE id=?", SKU);
+
+    ResponseStatusException ticketFailure =
+        assertThrows(
+            ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(SKU, ticket, null));
+    ResponseStatusException directFailure =
+        assertThrows(
+            ResponseStatusException.class,
+            () -> orders.orderOrdinaryVoucher(SKU, null, firstTerms));
+    assertEquals(HttpStatus.PRECONDITION_FAILED, ticketFailure.getStatus());
+    assertEquals(HttpStatus.PRECONDITION_FAILED, directFailure.getStatus());
+    assertFalse(orders.queryMyOrder(ticket).getSuccess());
+    assertNull(orders.queryMyVoucherOrder(SKU).getData());
+
+    long next = Long.parseLong(orders.issueClaimTicket(SKU, 0, checkoutTerms(SKU)));
+    assertEquals(next, orders.orderOrdinaryVoucher(SKU, next, null).getData());
+    VoucherOrder order = orders.getById(next);
+    assertEquals(40L, order.getPayValueSnapshot());
+    assertEquals("new rules", order.getRulesSnapshot());
+  }
+
+  @Test
+  void seckillKeepsPublishedTermsThroughCatalogChangesFulfillmentAndRecovery() {
+    String published = checkoutTerms(SKU);
+    user(24001);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 1, published));
+    jdbc.update(
+        "UPDATE tb_voucher SET title='new title',pay_value=40,actual_value=200,"
+            + "rules='new rules' WHERE id=?",
+        SKU);
+    assertEquals(published, checkoutTerms(SKU));
+    assertEquals(ticket, orders.seckillVoucher(SKU, ticket, null).getData());
+    jdbc.update("UPDATE tb_voucher SET pay_value=60,rules='later rules' WHERE id=?", SKU);
+    handle(read().get(0));
+    VoucherOrder order = orders.getById(ticket);
+    assertEquals(0L, order.getPayValueSnapshot());
+    assertEquals(100L, order.getActualValueSnapshot());
+    assertEquals("test", order.getTitleSnapshot());
+    assertEquals("rules", order.getRulesSnapshot());
+    assertEquals(2, order.getStatus());
+    assertTrue(coordinator.recoverActivity(SKU).getSuccess());
+    assertEquals(published, checkoutTerms(SKU));
+  }
+
+  @Test
+  void seckillPublicationTermsSurviveRollbackOfTheOuterOutboxTransaction() {
+    redis.delete("seckill:activity:" + SKU);
+    jdbc.update(
+        "UPDATE tb_seckill_activity SET has_published=0,pay_value_snapshot=NULL WHERE voucher_id=?",
+        SKU);
+    jdbc.update("UPDATE tb_voucher SET pay_value=30,rules='published' WHERE id=?", SKU);
+
+    transactions.executeWithoutResult(
+        tx -> {
+          assertTrue(coordinator.publishActivity(SKU).getSuccess());
+          tx.setRollbackOnly();
+        });
+
+    jdbc.update("UPDATE tb_voucher SET pay_value=40,rules='updated' WHERE id=?", SKU);
+    assertEquals(30L, ((Number) checkoutPreview(SKU).get("payCents")).longValue());
+    assertEquals("published", checkoutPreview(SKU).get("rules"));
   }
 
   @Test
@@ -768,6 +940,27 @@ class ReliabilityIntegrationTest {
       first.stop();
       second.stop();
     }
+  }
+
+  @Test
+  void retriesFirstPublicationWhenSqlCommittedButRedisActivationWasInterrupted() {
+    String activityKey = "seckill:activity:" + SKU;
+    String stockKey = "seckill:stock:" + SKU;
+    // The publication transaction committed, while Redis had yet to activate the activity.
+    redis.delete(Arrays.asList(activityKey, stockKey));
+    redis.opsForHash().put(activityKey, "state", "INITIAL_PREPARING");
+    jdbc.update("UPDATE tb_voucher SET pay_value=42 WHERE id=?", SKU);
+
+    user(28001);
+    assertFalse(orders.seckillVoucher(SKU).getSuccess());
+    coordinator.start();
+    assertEquals("ACTIVE", redis.opsForHash().get(activityKey, "state"));
+    assertEquals("1", redis.opsForValue().get(stockKey));
+    assertEquals(0L, ((Number) checkoutPreview(SKU).get("payCents")).longValue());
+
+    assertTrue(orders.seckillVoucher(SKU).getSuccess());
+    assertTrue(coordinator.publishActivity(SKU).getSuccess());
+    assertEquals("0", redis.opsForValue().get(stockKey));
   }
 
   @Test

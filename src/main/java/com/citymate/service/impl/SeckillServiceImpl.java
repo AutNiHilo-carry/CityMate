@@ -54,6 +54,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -77,6 +78,7 @@ public class SeckillServiceImpl implements ISeckillService {
   private static final DefaultRedisScript<Long> CLEAN_STREAM =
       RedisScripts.number("seckill-clean-stream.lua");
   private static final int RESERVATION_INSPECTION_BATCH = 100;
+  private static final String INITIAL_PREPARING = "INITIAL_PREPARING";
 
   @Resource
   private BusinessOutboxMapper businessOutboxMapper;
@@ -177,8 +179,14 @@ public class SeckillServiceImpl implements ISeckillService {
         log.warn("活动 {} 缺少持久化发布基线，保持入口关闭并等待人工核对", id);
         continue;
       }
-      if ("ACTIVE".equals(redis.opsForHash().get("seckill:activity:" + id, "state"))) {
+      Object state = redis.opsForHash().get("seckill:activity:" + id, "state");
+      if ("ACTIVE".equals(state)) {
+        seckillVoucherMapper.freezeTerms(id);
         seckillVoucherMapper.markPublished(id);
+        continue;
+      }
+      if (INITIAL_PREPARING.equals(state)) {
+        publishActivity(id);
         continue;
       }
       if (((Number) row.get("has_published")).intValue() == 0
@@ -611,7 +619,7 @@ public class SeckillServiceImpl implements ISeckillService {
         return admission;
       }
       // 先暂停入口，再读持久事实和检查在途消息；失败时保持暂停，不能继续售卖。
-      redis.opsForHash().put(activityKey, "state", "PREPARING");
+      redis.opsForHash().put(activityKey, "state", recovering ? "PREPARING" : INITIAL_PREPARING);
       if (recovering && hasUnfinishedActivityWork(voucherId)) {
         return Result.fail("仍有在途或待核对请求，活动保持暂停，请先处理");
       }
@@ -633,11 +641,22 @@ public class SeckillServiceImpl implements ISeckillService {
     if (recovering) {
       return null;
     }
-    if ("ACTIVE".equals(redis.opsForHash().get(activityKey, "state"))) {
+    Object state = redis.opsForHash().get(activityKey, "state");
+    if ("ACTIVE".equals(state)) {
       return Result.ok();
     }
-    if (seckillVoucherMapper.selectPublishedFlag(voucherId) == 1) {
-      return Result.fail("已发布活动的执行状态缺失，请先核对并恢复");
+    Integer published = seckillVoucherMapper.selectPublishedFlag(voucherId);
+    if (published == null) {
+      return Result.fail("活动缺少发布基线，请先核对");
+    }
+    if (published == 1) {
+      // Only a retained first-publication marker can authorize a retry after the SQL commit.
+      if (!INITIAL_PREPARING.equals(state)) {
+        return Result.fail("已发布活动的执行状态缺失，请先核对并恢复");
+      }
+      if (hasUnfinishedActivityWork(voucherId)) {
+        return Result.fail("仍有在途或待核对请求，暂不能继续发布");
+      }
     }
     long buyers =
         Optional.ofNullable(redis.opsForSet().size("seckill:order:" + voucherId)).orElse(0L);
@@ -750,6 +769,17 @@ public class SeckillServiceImpl implements ISeckillService {
   }
 
   private void activatePublication(SeckillPublication activity, String activityKey) {
+    // An Outbox consumer may hold an outer transaction. Commit terms before Redis admits buyers.
+    TransactionTemplate publication = new TransactionTemplate(transactions.getTransactionManager());
+    publication.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    publication.executeWithoutResult(
+        tx -> {
+          seckillVoucherMapper.freezeTerms(activity.getVoucherId());
+          if (seckillVoucherMapper.selectFrozenTerms(activity.getVoucherId()) == null) {
+            throw new IllegalStateException("秒杀活动缺少已确认的价格和规则");
+          }
+          seckillVoucherMapper.markPublished(activity.getVoucherId());
+        });
     redis
         .opsForValue()
         .set("seckill:stock:" + activity.getVoucherId(), activity.getStock().toString());
@@ -757,7 +787,6 @@ public class SeckillServiceImpl implements ISeckillService {
     config.put("begin", String.valueOf(activity.getBeginTime().getTime()));
     config.put("end", String.valueOf(activity.getEndTime().getTime()));
     config.put("state", Integer.valueOf(1).equals(activity.getStatus()) ? "ACTIVE" : "PAUSED");
-    seckillVoucherMapper.markPublished(activity.getVoucherId());
     redis.opsForHash().putAll(activityKey, config);
   }
 

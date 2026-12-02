@@ -3,6 +3,7 @@ package com.citymate.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.citymate.dto.Result;
 import com.citymate.entity.VoucherOrder;
+import com.citymate.enums.VoucherType;
 
 /**
  * 服务类
@@ -18,6 +19,14 @@ public interface IVoucherOrderService extends IService<VoucherOrder> {
   Result seckillVoucher(Long voucherId);
 
   Result orderOrdinaryVoucher(Long voucherId);
+
+  String issueClaimTicket(long voucherId, int type, String termsFingerprint);
+
+  Result seckillVoucher(Long voucherId, Long claimId, String expectedTerms);
+
+  Result orderOrdinaryVoucher(Long voucherId, Long claimId, String expectedTerms);
+
+  Long resolveClaimOrderId(Long claimId, VoucherType type);
 
   Result queryMyOrder(Long orderId);
 

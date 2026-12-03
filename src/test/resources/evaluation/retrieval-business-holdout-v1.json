@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "scope": "Synthetic business holdout. Each query enumerates eligible chunks after scope and version filtering. No-answer labels concern static evidence only.",
+  "documents": [
+    {
+      "id": 201,
+      "sourceKey": "jin.coupon.weekday",
+      "version": 3,
+      "title": "锦江小馆工作日午市双人券",
+      "content": "仅周一到周五午市 11:30 至 14:00 可用，法定节假日不可核销。同桌每次限一张。"
+    },
+    {
+      "id": 202,
+      "sourceKey": "jin.coupon.weekend",
+      "version": 2,
+      "title": "锦江小馆周末午市双人券",
+      "content": "仅周六与周日午市 11:30 至 14:00 可用，法定节假日可用。每桌可同时核销两张。"
+    },
+    {
+      "id": 203,
+      "sourceKey": "jin.coupon.dinner",
+      "version": 2,
+      "title": "锦江小馆双人晚餐券",
+      "content": "17:00 后使用。两人共享，晚餐时段可与会员积分兑换礼品同时使用。"
+    },
+    {
+      "id": 204,
+      "sourceKey": "jin.coupon.weekday",
+      "version": 2,
+      "title": "锦江小馆工作日午市双人券旧版",
+      "content": "可在周六午市使用，允许叠加平台折扣。此条款适用于第一阶段活动。"
+    },
+    {
+      "id": 205,
+      "sourceKey": "jin.coupon.spring",
+      "version": 1,
+      "title": "锦江小馆春季赠饮券",
+      "content": "早餐时出示可领取一杯柠檬茶，每人限一杯。"
+    },
+    {
+      "id": 206,
+      "sourceKey": "jin.shop.booking",
+      "version": 2,
+      "title": "锦江小馆订座说明",
+      "content": "四人及以上建议提前一天电话订位。订位说明不包含店内桌位余量。"
+    },
+    {
+      "id": 207,
+      "sourceKey": "jin.shop.parking",
+      "version": 1,
+      "title": "锦江小馆停车说明",
+      "content": "可停在商场 B2。就餐后在前台登记车牌可抵扣一小时停车费。"
+    },
+    {
+      "id": 208,
+      "sourceKey": "platform.claim",
+      "version": 2,
+      "title": "秒杀优惠券领取与订单进度",
+      "content": "获得领取编号后打开我的订单查看履约进度。领券受理状态不能代表完成或已支付。"
+    },
+    {
+      "id": 209,
+      "sourceKey": "platform.payment",
+      "version": 3,
+      "title": "平台订单支付与关单",
+      "content": "买券订单需要在订单页规定时间内完成支付，超时会自动关单。可在本人订单查看最新状态。"
+    },
+    {
+      "id": 210,
+      "sourceKey": "lan.coupon.weekday",
+      "version": 4,
+      "title": "兰庭小馆午市双人券",
+      "content": "兰庭小馆每天午市可核销双人券，节假日同样可用。"
+    },
+    {
+      "id": 211,
+      "sourceKey": "jin.shop.access",
+      "version": 1,
+      "title": "锦江小馆无障碍入口",
+      "content": "西侧入口设有坡道，可沿无障碍通道抵达用餐区。"
+    },
+    {
+      "id": 212,
+      "sourceKey": "platform.support",
+      "version": 1,
+      "title": "平台优惠券使用指引",
+      "content": "优惠券的具体可用范围见对应券规则，店铺通常可以核对券码与核销时间。"
+    }
+  ],
+  "queries": [
+    {
+      "id": "d01",
+      "category": "same-shop-coupon",
+      "query": "平日两人中午那张，碰上法定假期能用吗？",
+      "eligible": [201, 206, 207, 208, 209, 211, 212],
+      "relevant": [201]
+    },
+    {
+      "id": "d02",
+      "category": "same-shop-coupon",
+      "query": "周六中午买锦江的双人券，一桌可以用两张吗？",
+      "eligible": [202, 206, 207, 208, 209, 211, 212],
+      "relevant": [202]
+    },
+    {
+      "id": "d03",
+      "category": "same-shop-coupon",
+      "query": "锦江两个人晚上那张券，能一边攒积分换礼物一边用吗？",
+      "eligible": [203, 206, 207, 208, 209, 211, 212],
+      "relevant": [203]
+    },
+    {
+      "id": "d04",
+      "category": "same-shop-coupon",
+      "query": "锦江的工作日午餐券能改成晚饭用吗？",
+      "eligible": [201, 206, 207, 208, 209, 211, 212],
+      "relevant": [201]
+    },
+    {
+      "id": "d05",
+      "category": "same-shop-coupon",
+      "query": "双人午市券和晚餐券，同一笔到底选哪张？",
+      "eligible": [206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d06",
+      "category": "expired-rule",
+      "query": "以前工作日双人券周六也能核销，现在还行吗？",
+      "eligible": [201, 206, 207, 208, 209, 211, 212],
+      "relevant": [201]
+    },
+    {
+      "id": "d07",
+      "category": "expired-rule",
+      "query": "旧版说能叠平台折扣，当前工作日午市券还有这条吗？",
+      "eligible": [201, 206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d08",
+      "category": "expired-rule",
+      "query": "店里春季赠饮券还支持领柠檬茶吗？",
+      "eligible": [206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d09",
+      "category": "expired-rule",
+      "query": "到店后怎么抵停车费，按现在的说明？",
+      "eligible": [206, 207, 208, 209, 211, 212],
+      "relevant": [207]
+    },
+    {
+      "id": "d10",
+      "category": "expired-rule",
+      "query": "曾有活动写周末也能核销，这张平日午市券现在周几能刷？",
+      "eligible": [201, 206, 207, 208, 209, 211, 212],
+      "relevant": [201]
+    },
+    {
+      "id": "d11",
+      "category": "live-state",
+      "query": "锦江周末午市双人券现在还剩几张可领？",
+      "eligible": [202, 206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d12",
+      "category": "live-state",
+      "query": "我这笔工作日午市券到底付款成功了没有？",
+      "eligible": [201, 206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d13",
+      "category": "live-state",
+      "query": "现在商场 B2 还有几个空车位？",
+      "eligible": [206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d14",
+      "category": "live-state",
+      "query": "锦江现在还剩几张四人桌，能马上坐下吗？",
+      "eligible": [206, 207, 208, 209, 211, 212],
+      "relevant": []
+    },
+    {
+      "id": "d15",
+      "category": "live-state",
+      "query": "刚收到秒杀确认编号，想看自己的领取结果去哪里？",
+      "eligible": [208, 209, 212],
+      "relevant": [208]
+    },
+    {
+      "id": "d16",
+      "category": "live-state",
+      "query": "支付截止时间通常在哪儿看，超时后订单会怎样？",
+      "eligible": [208, 209, 212],
+      "relevant": [209]
+    }
+  ]
+}

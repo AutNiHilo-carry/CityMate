@@ -139,6 +139,20 @@ class KnowledgeIntegrationTest {
     assertTrue(
         evidence(search("晨星专享", 1L, 990801L)).stream()
             .anyMatch(row -> request.getSourceKey().equals(row.get("sourceKey"))));
+    jdbc.update(
+        "INSERT INTO tb_voucher(id,shop_id,title,rules,pay_value,actual_value,type,status) "
+            + "VALUES(990802,1,'similar rag test','周末晨星专享，法定节假日可用',0,100,0,1) "
+            + "ON DUPLICATE KEY UPDATE rules=VALUES(rules),status=1");
+    KnowledgePublishRequest similar =
+        document("-similar", "VOUCHER_RULE", 1L, "周末晨星专享，法定节假日可用");
+    similar.setVoucherId(990802L);
+    assertTrue(knowledge.publish(similar).getSuccess());
+    assertTrue(
+        evidence(search("晨星专享", 1L, 990802L)).stream()
+            .anyMatch(row -> similar.getSourceKey().equals(row.get("sourceKey"))));
+    assertFalse(
+        evidence(search("晨星专享", 1L, 990801L)).stream()
+            .anyMatch(row -> similar.getSourceKey().equals(row.get("sourceKey"))));
     jdbc.update("UPDATE tb_voucher SET rules='仅工作日暮星专享' WHERE id=990801");
     assertFalse(
         evidence(search("晨星专享", 1L, 990801L)).stream()

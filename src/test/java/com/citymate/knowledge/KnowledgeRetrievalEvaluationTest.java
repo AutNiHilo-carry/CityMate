@@ -2,6 +2,7 @@ package com.citymate.knowledge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.citymate.entity.KnowledgeChunk;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -36,6 +37,9 @@ class KnowledgeRetrievalEvaluationTest {
     report.put("additionalExpanded", evaluate(regression, corpus, false));
     report.put("holdoutBaseline", evaluate(holdout, holdoutCorpus, true));
     report.put("holdoutExpanded", evaluate(holdout, holdoutCorpus, false));
+    JsonNode business = json.readTree(
+        getClass().getResourceAsStream("/evaluation/retrieval-business-holdout-v1.json"));
+    report.put("businessExpanded", evaluate(business, readCorpus(business), false));
     Path output = Paths.get(System.getProperty("citymate.test.reports", "target/surefire-reports"));
     Files.createDirectories(output);
     json.writerWithDefaultPrettyPrinter()
@@ -68,10 +72,20 @@ class KnowledgeRetrievalEvaluationTest {
     for (JsonNode query : dataset.path("queries")) {
       List<Long> relevant = new ArrayList<>();
       query.path("relevant").forEach(id -> relevant.add(id.asLong()));
+      List<Long> eligible = new ArrayList<>();
+      query.path("eligible").forEach(id -> eligible.add(id.asLong()));
+      List<KnowledgeChunk> candidates = corpus;
+      if (query.has("eligible")) {
+        candidates = corpus.stream()
+            .filter(chunk -> eligible.contains(chunk.getChunkId()))
+            .collect(Collectors.toList());
+        assertEquals(eligible.size(), candidates.size(), query.path("id").asText());
+        assertTrue(eligible.containsAll(relevant), query.path("id").asText());
+      }
       List<KnowledgeChunk> matches =
           literal
-              ? KnowledgeRanker.rankLiteral(query.path("query").asText(), corpus)
-              : KnowledgeRanker.rank(query.path("query").asText(), corpus);
+              ? KnowledgeRanker.rankLiteral(query.path("query").asText(), candidates)
+              : KnowledgeRanker.rank(query.path("query").asText(), candidates);
       List<Long> ranked =
           matches.stream().map(KnowledgeChunk::getChunkId).collect(Collectors.toList());
       List<Long> top = ranked.subList(0, Math.min(3, ranked.size()));
@@ -103,7 +117,11 @@ class KnowledgeRetrievalEvaluationTest {
       result.put("category", query.path("category").asText());
       result.put("query", query.path("query").asText());
       result.put("relevant", relevant);
+      if (query.has("eligible")) {
+        result.put("eligible", eligible);
+      }
       result.put("retrievedTop3", new ArrayList<>(top));
+      result.put("retrievedRanked", ranked);
       cases.add(result);
     }
     Map<String, Object> report = new LinkedHashMap<>();

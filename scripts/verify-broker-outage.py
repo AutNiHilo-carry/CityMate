@@ -50,8 +50,30 @@ def alertmanager_alerts():
     return monitoring_json(18090,'/api/v2/alerts?'+urlencode({'filter':'alertname='+ALERT}))
 
 
-def experiment(helper, port, evidence, verify_alerts=False):
-    request_count = 220 if verify_alerts else REQUESTS
+def exhaust_retries(helper, event, broker_id):
+    event_id = int(event['eventId'])
+    attempt_trace = [event]
+    for attempt in range(event['attempts'], 10):
+        assert recovery.inspect_component(helper, broker_id, 'rocketmq')['state'] == 'exited'
+        pending = relay.await_value(lambda: relay.events(helper), lambda rows:
+            len(rows) == 1 and rows[0]['state'] == 'PENDING' and rows[0]['attempts'] == attempt,
+            40, 'Expected pending fulfillment before advancing its retry time')[0]
+        assert pending['eventId'] == event['eventId'] and pending['sent'] == 0, pending
+        # Advance just this fixture's due time. The relay makes each real failed send itself.
+        helper.sql(f"""UPDATE tb_business_outbox SET next_attempt_at=NOW(3)
+            WHERE id={event_id} AND kind='SECKILL_FULFILL'
+              AND state='PENDING' AND attempts={attempt}""")
+        attempt_trace.append(relay.await_value(lambda: relay.events(helper), lambda rows:
+            len(rows) == 1 and rows[0]['attempts'] >= attempt + 1,
+            40, 'Relay did not record its next failed send')[0])
+    final = attempt_trace[-1]
+    assert final['state'] == 'REVIEW' and final['attempts'] == 10 and final['sent'] == 0, final
+    assert final['leaseOwner'] is None, final
+    return attempt_trace
+
+
+def experiment(helper, port, evidence, verify_alerts=False, exhaust=False):
+    request_count = 1 if exhaust else (220 if verify_alerts else REQUESTS)
     app = recovery.inspect_app(helper)
     runtime_args = json.loads(helper.command(['docker','inspect','--format','{{json .Args}}',
         recovery.APP],text=True).stdout)
@@ -101,6 +123,18 @@ def experiment(helper, port, evidence, verify_alerts=False):
         assert evidence['pendingMetricAtFiring']>=request_count
         assert recovery.inspect_component(helper,broker_id,'rocketmq')['state']=='exited'
 
+    if exhaust:
+        trace = exhaust_retries(helper, retried[0], broker_id)
+        order_id, token = next(iter(orders.items()))
+        status_path = f'/voucher-order/requests/{order_id}'
+        status = recovery.request(port, 'GET', status_path, token)
+        assert status['data']['state'] == 'REVIEW', status
+        review = helper.state(relay.SKU, True)
+        assert review['orders'] == review['fulfillmentInbox'] == 0, review
+        assert review['databaseRemaining'] == 1 and int(review['redisRemaining']) == 0, review
+        assert review['globalOutboxReview'] == 1, review
+        evidence.update(attemptTrace=trace, reviewBeforeRestart=review, reviewPerRequest=status)
+
     restore_at = time.monotonic()
     helper.command(['docker','start',broker_id],text=True)
     restored = relay.await_value(lambda:recovery.inspect_component(helper,broker_id,'rocketmq'),lambda b:
@@ -108,6 +142,14 @@ def experiment(helper, port, evidence, verify_alerts=False):
     assert restored['startedAt']!=initial_broker['startedAt'],restored
     evidence['restoredBroker'] = restored
     evidence['brokerStoppedSecondsBeforeStartRequest'] = restore_at-stopped_at
+    if exhaust:
+        # Leave the recovered broker healthy across multiple relay scans before operator replay.
+        time.sleep(2)
+        assert relay.events(helper)[0]['state'] == 'REVIEW'
+        status = recovery.request(port, 'GET', status_path, token)
+        assert status['data']['state'] == 'REVIEW', status
+        evidence['reviewAfterBrokerHealthy'] = status
+        recovery.request(port, 'POST', f'/ops/seckill/requests/{order_id}/retry', 'p6-jar-admin')
     final = relay.await_value(lambda:helper.state(relay.SKU,True),lambda value:
         relay.reconciled(value,orders),210 if verify_alerts else 120,
         'Order, inventory and global Outbox did not reconcile')
@@ -115,7 +157,11 @@ def experiment(helper, port, evidence, verify_alerts=False):
     evidence['appAfterRecovery'] = recovery.assert_same_app(helper,app)
     done = relay.events(helper)
     assert [(r['eventId'],r['orderId']) for r in done]==[(r['eventId'],r['orderId']) for r in retried]
-    assert all(r['state']=='DONE' and r['leaseOwner'] is None and r['attempts']>=1 for r in done),done
+    assert all(r['state']=='DONE' and r['leaseOwner'] is None for r in done),done
+    if not exhaust:
+        assert all(r['attempts']>=1 for r in done),done
+    else:
+        assert final['globalOutboxReview'] == 0, final
     for order_id,token in orders.items():
         status = recovery.request(port,'GET',f'/voucher-order/requests/{order_id}',token)
         assert status['data']['state']=='SUCCESS',status
@@ -136,7 +182,10 @@ def main():
     parser.add_argument('--run-id',required=True)
     parser.add_argument('--port',required=True,type=int)
     parser.add_argument('--verify-alerts',action='store_true')
+    parser.add_argument('--exhaust-retries', action='store_true')
     args = parser.parse_args()
+    if args.exhaust_retries and args.verify_alerts:
+        parser.error('--exhaust-retries and --verify-alerts use different fixtures')
     assert re.fullmatch(r'[a-f0-9]{32}',args.run_id) and args.port==18088
     helper = recovery.load_helpers()
     assert helper.sql('SELECT DATABASE()')=='hmdp_optimization_test'
@@ -144,9 +193,10 @@ def main():
     evidence = {'passed':False}
     report = dict(runId=args.run_id,executionMode='packaged-jar-broker-outage',
         faultPoint='dedicated RocketMQ Broker stopped before admission while the JAR stays running',
-        cases=[evidence],passed=False)
+        cases=[evidence], retryDueTimeAccelerated=args.exhaust_retries, passed=False)
     try:
-        experiment(helper,args.port,evidence,verify_alerts=args.verify_alerts)
+        experiment(helper, args.port, evidence, verify_alerts=args.verify_alerts,
+            exhaust=args.exhaust_retries)
         report['passed'] = True
     finally:
         recovery.write(args.work_dir/'application.json',report)

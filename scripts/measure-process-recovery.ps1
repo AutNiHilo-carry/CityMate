@@ -3,6 +3,7 @@ param(
   [switch]$ParallelRelay,
   [switch]$ParallelRelayAckGap,
   [switch]$BrokerOutage,
+  [switch]$ExhaustBrokerRetries,
   [switch]$OutboxAlert,
   [switch]$RedisOutage,
   [switch]$MysqlOutage,
@@ -12,6 +13,9 @@ $ErrorActionPreference = 'Stop'
 $faultModes = @($ParallelRelay, $ParallelRelayAckGap, $BrokerOutage, $RedisOutage, $MysqlOutage) | Where-Object { $_ }
 if (@($faultModes).Count -gt 1) { throw 'Choose one fault window.' }
 if ($OutboxAlert -and -not $BrokerOutage) { throw 'OutboxAlert requires BrokerOutage.' }
+if ($ExhaustBrokerRetries -and (-not $BrokerOutage -or $OutboxAlert)) {
+  throw 'ExhaustBrokerRetries requires BrokerOutage without OutboxAlert.'
+}
 $projectDir = Split-Path $PSScriptRoot -Parent
 $runId = [Guid]::NewGuid().ToString('N')
 $exchange = Join-Path $projectDir ('target/crash-profile/' + $runId)
@@ -183,6 +187,7 @@ ${relayCommand}    ports: ['127.0.0.1:18088:8081']
   }
   $driverArgs = @('--work-dir',$exchange,'--run-id',$runId,'--port','18088')
   if ($OutboxAlert) { $driverArgs += '--verify-alerts' }
+  if ($ExhaustBrokerRetries) { $driverArgs += '--exhaust-retries' }
   & python (Join-Path $PSScriptRoot $driver) @driverArgs
   if ($LASTEXITCODE -ne 0) { throw 'Packaged application reconciliation failed.' }
   $report = Get-Content -LiteralPath (Join-Path $exchange 'application.json') -Raw | ConvertFrom-Json

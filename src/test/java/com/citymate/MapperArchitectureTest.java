@@ -18,6 +18,7 @@ import java.nio.file.Paths;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,10 @@ class MapperArchitectureTest {
             Param param = parameter.getAnnotation(Param.class);
             assertNotNull(param, mapper.getName() + "." + method.getName());
             Class<?> type = parameter.getType();
+            if (type == Map.class) {
+              arguments.put(param.value(), Collections.singletonMap("sample", 1.0));
+              continue;
+            }
             Object value =
                 type == String.class
                     ? "sample"

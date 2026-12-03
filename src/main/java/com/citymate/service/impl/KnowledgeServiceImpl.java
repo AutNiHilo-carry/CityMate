@@ -6,6 +6,7 @@ import com.citymate.dto.KnowledgeSearchRequest;
 import com.citymate.dto.Result;
 import com.citymate.entity.KnowledgeChunk;
 import com.citymate.entity.Voucher;
+import com.citymate.knowledge.KnowledgeQueryTerms;
 import com.citymate.knowledge.KnowledgeRanker;
 import com.citymate.knowledge.KnowledgeText;
 import com.citymate.mapper.KnowledgeMapper;
@@ -15,6 +16,7 @@ import com.citymate.service.IVoucherService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,6 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** 公开知识检索基线；当前没有向量、模型生成或业务资格判断。 */
 @Service
 public class KnowledgeServiceImpl implements IKnowledgeService {
+  private static final int CANDIDATE_LIMIT = 200;
+
   private final KnowledgeMapper mapper;
   private final TransactionTemplate transactions;
   private final IShopService shops;
@@ -189,10 +193,16 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
       ruleFingerprint = fingerprint(voucher);
     }
     List<KnowledgeChunk> candidates =
-        mapper.selectCandidates(shopId, voucherId, ruleFingerprint, 201);
-    boolean truncated = candidates.size() > 200;
+        mapper.selectCandidates(shopId, voucherId, ruleFingerprint, CANDIDATE_LIMIT + 1);
+    if (candidates.size() > CANDIDATE_LIMIT) {
+      Map<String, Double> terms = KnowledgeQueryTerms.weights(request.getQuery());
+      candidates = terms.isEmpty() ? Collections.emptyList()
+          : mapper.selectMatchingCandidates(
+              shopId, voucherId, ruleFingerprint, terms, CANDIDATE_LIMIT + 1);
+    }
+    boolean truncated = candidates.size() > CANDIDATE_LIMIT;
     if (truncated) {
-      candidates = candidates.subList(0, 200);
+      candidates = candidates.subList(0, CANDIDATE_LIMIT);
     }
     List<KnowledgeChunk> ranked = KnowledgeRanker.rank(request.getQuery(), candidates);
     List<KnowledgeChunk> shortlist = ranked.subList(0, Math.min(30, ranked.size()));

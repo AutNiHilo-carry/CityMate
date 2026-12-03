@@ -39,6 +39,13 @@ public interface KnowledgeMapper {
       @Param("ruleFingerprint") String ruleFingerprint,
       @Param("limit") Integer limit);
 
+  List<KnowledgeChunk> selectMatchingCandidates(
+      @Param("shopId") Long shopId,
+      @Param("voucherId") Long voucherId,
+      @Param("ruleFingerprint") String ruleFingerprint,
+      @Param("terms") Map<String, Double> terms,
+      @Param("limit") Integer limit);
+
   List<KnowledgeChunk> recheckCurrentChunks(
       @Param("ids") List<Long> ids,
       @Param("shopId") Long shopId,

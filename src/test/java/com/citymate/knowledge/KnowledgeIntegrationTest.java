@@ -9,6 +9,7 @@ import com.citymate.dto.KnowledgeSearchRequest;
 import com.citymate.dto.Result;
 import com.citymate.service.IKnowledgeService;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -80,6 +81,37 @@ class KnowledgeIntegrationTest {
     List<Map<String, Object>> platform = evidence(search("星光专享停车凭证", null, null));
     assertTrue(platform.stream().anyMatch(row -> faq.getSourceKey().equals(row.get("sourceKey"))));
     assertTrue(platform.stream().allMatch(row -> "PLATFORM_FAQ".equals(row.get("kind"))));
+  }
+
+  @Test
+  void relevantEvidenceBeyondTheFirstWindowCanReachBm25WithoutCrossingScope() {
+    String paragraph = String.join("", Collections.nCopies(240, "桂花糕"));
+    String filler = String.join("\n\n", Collections.nCopies(15, paragraph));
+    for (int index = 0; index < 14; index++) {
+      KnowledgePublishRequest early = document("-a-" + index, "SHOP_SERVICE", 1L, filler);
+      assertTrue(knowledge.publish(early).getSuccess());
+    }
+    KnowledgePublishRequest relevant =
+        document("-z-parking", "SHOP_SERVICE", 1L, "紫藤商场提供地下停车");
+    assertTrue(knowledge.publish(relevant).getSuccess());
+    KnowledgePublishRequest otherShop =
+        document("-z-other", "SHOP_SERVICE", 2L, "紫藤商场提供地下停车");
+    assertTrue(knowledge.publish(otherShop).getSuccess());
+    KnowledgePublishRequest expired =
+        document("-z-expired", "SHOP_SERVICE", 1L, "紫藤商场提供地下停车");
+    expired.setValidFrom(LocalDateTime.now().minusHours(2));
+    expired.setValidUntil(LocalDateTime.now().minusHours(1));
+    assertTrue(knowledge.publish(expired).getSuccess());
+
+    Result<Map<String, Object>> result = search("紫藤商场的车停哪", 1L, null);
+    List<Map<String, Object>> found = evidence(result);
+    assertEquals(1, found.size());
+    assertEquals(relevant.getSourceKey(), found.get(0).get("sourceKey"));
+    assertEquals(false, result.getData().get("candidateTruncated"));
+    Result<Map<String, Object>> broad = search("桂花糕", 1L, null);
+    assertEquals(5, evidence(broad).size());
+    assertEquals(true, broad.getData().get("candidateTruncated"));
+    assertTrue(evidence(search("火星气压", 1L, null)).isEmpty());
   }
 
   @Test

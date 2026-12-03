@@ -54,6 +54,19 @@
         ORDER BY CASE r.kind WHEN 'VOUCHER_RULE' THEN 0 WHEN 'SHOP_SERVICE' THEN 1 ELSE 2 END,c.source_key,c.chunk_no
         LIMIT #{limit}
     </select>
+    <select id="selectMatchingCandidates" resultMap="KnowledgeChunkMap" timeout="3">
+        SELECT c.id,c.source_key,c.version,c.chunk_no,c.content,r.title,r.kind,r.shop_id,r.voucher_id,r.valid_from,r.valid_until,
+        <foreach collection="terms" index="term" item="weight" separator=" + ">
+            IF(LOCATE(#{term},LOWER(CONCAT(r.title,' ',c.content)))&gt;0,#{weight},0)
+        </foreach>
+        AS lexical_overlap
+        <include refid="currentChunks"/>
+        HAVING lexical_overlap &gt; 0
+        ORDER BY lexical_overlap DESC,
+                 CASE r.kind WHEN 'VOUCHER_RULE' THEN 0 WHEN 'SHOP_SERVICE' THEN 1 ELSE 2 END,
+                 c.source_key,c.chunk_no
+        LIMIT #{limit}
+    </select>
     <select id="recheckCurrentChunks" resultMap="KnowledgeChunkMap">
         SELECT c.id,c.source_key,c.version,c.chunk_no,c.content,r.title,r.kind,r.shop_id,r.voucher_id,r.valid_from,r.valid_until
         <include refid="currentChunks"/>

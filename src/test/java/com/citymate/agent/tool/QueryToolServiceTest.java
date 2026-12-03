@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class QueryToolServiceTest {
@@ -44,8 +46,9 @@ class QueryToolServiceTest {
   private final IVoucherService vouchers = mock(IVoucherService.class);
   private final IVoucherOrderService orders = mock(IVoucherOrderService.class);
   private final ISeckillService claims = mock(ISeckillService.class);
+  private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
   private final QueryToolServiceImpl tools =
-      new QueryToolServiceImpl(shops, vouchers, orders, claims);
+      new QueryToolServiceImpl(shops, vouchers, orders, claims, redis);
 
   @AfterEach
   void clear() {
@@ -236,12 +239,20 @@ class QueryToolServiceTest {
         .thenReturn(Result.ok(Arrays.asList(old, new Voucher().setId(2L))));
     when(vouchers.listByIds(Collections.singletonList(1L)))
         .thenReturn(Collections.singletonList(current));
+    when(redis.execute(any(), eq(Arrays.asList("seckill:stock:1", "seckill:activity:1"))))
+        .thenReturn(Arrays.asList(2L, 1000L, 2000L), Collections.emptyList());
     QueryToolResult result = tools.execute("listShopVouchers", arguments("shopId", 2, "limit", 1));
     assertEquals(Status.OK, result.getStatus());
     assertEquals(true, result.getData().get("truncated"));
     Map<String, Object> row = ((List<Map<String, Object>>) result.getData().get("items")).get(0);
     assertEquals(200L, row.get("payCents"));
-    assertEquals(3, row.get("stock"));
+    assertEquals(2, row.get("stock"));
+    QueryToolResult paused = tools.execute("listShopVouchers", arguments("shopId", 2, "limit", 1));
+    Map<String, Object> pausedRow =
+        ((List<Map<String, Object>>) paused.getData().get("items")).get(0);
+    assertFalse(pausedRow.containsKey("stock"));
+    assertFalse(pausedRow.containsKey("endTime"));
+    assertEquals(false, pausedRow.get("availableAtQuery"));
     assertEquals(true, row.get("availableAtQuery"));
     assertTrue(result.getData().get("note").toString().contains("资格尚未核验"));
     assertEquals(100L, old.getPayValue());

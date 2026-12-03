@@ -64,3 +64,107 @@
 docker compose -p citymate-retrieval-eval -f dev/docker-compose.test.yml run --rm --no-deps test mvn -B '-Dtest=KnowledgeRetrievalEvaluationTest,KnowledgeQueryTermsTest,KnowledgeUnitTest' test
 docker compose -p citymate-retrieval-eval -f dev/docker-compose.test.yml down -v
 ```
+
+## 2026-12-03 向量召回对照
+
+使用 [BGE 中文小模型](https://huggingface.co/BAAI/bge-small-zh-v1.5/tree/7999e1d3359715c523056ef9478215996d62a620) 对相同的 8 条片段和 12 道题做离线比较。文档输入使用标题加正文，查询使用模型说明中的中文检索前缀，取 CLS 向量做 L2 归一化，再计算余弦相似度。模型在本机 CPU 运行，权重版本和哈希固定。
+
+| 指标 | 当前 BM25 | 纯向量 |
+| --- | ---: | ---: |
+| Hit@3 | 7/9 | 9/9 |
+| 宏平均 Recall@3 | 77.78% | 100% |
+| MRR@3 | 0.7222 | 1.0000 |
+| 无答案题仍返回片段 | 3/3 | 3/3 |
+
+向量将 BM25 漏掉的宠物与无障碍通行两题都排到第一，也把停车优惠的正确片段从第二移到第一。无答案题的最高分可达 0.688，高于宠物题的 0.527 和无障碍题的 0.492。在这组样本中，以最高相似度设置单一阈值无法同时保留两道口语命中并过滤全部无答案题。
+
+本次 12 次预热后的向量查询编码与排序 P95 为 25.954 ms。该计时排除模型加载、文档预编码、数据库和网络。这批问题是固定的小样本，前 3 名命中率与无答案题返回片段数用于比较排序，尚未评测模型回答或拒答。
+
+先按上一节命令重跑 Java 基线，需要 Python 可导入 PyTorch 与 Transformers。第一次运行可下载固定版本权重，已下载后可加 `--offline`。
+
+```powershell
+python scripts/evaluate-embedding.py --bm25-report target/surefire-reports/retrieval-evaluation.json
+```
+
+逐题名次、余弦分数和输入哈希写入 `target/retrieval-evaluation/embedding-holdout-v1.json`。
+
+另用隔离 MySQL 执行现有 Mapper 在平台 FAQ 范围下生成的 SQL。在 201 条有效片段中把唯一相关证据排在第 201 条，SQL 的 201 条窗口包含该证据，应用传入排序的前 200 条没有该证据。该实验复现的是排序前截断，混合检索接入时需要在限定业务范围内处理这道边界。SQL 和观测结果位于 `target/retrieval-evaluation/` 下的 `candidate-window.sql` 与 `candidate-window.json`。
+
+## 2026-12-03 RRF 三路对照
+
+Java 评测现在额外输出 BM25 完整名次。离线脚本对两个排序列表的倒数名次求和，计算式为 `1/(k+rank)`，缺席一条路线的片段在该路线计零分。开发集上的 `k=10` 与 `k=60` 指标持平，本轮沿用事先排在前面的 60。12 道留出题沿用上节冻结的语料和标签。
+
+| 指标 | BM25 | Embedding | BM25 + Embedding + RRF |
+| --- | ---: | ---: | ---: |
+| Hit@3 | 7/9 | 9/9 | 9/9 |
+| 宏平均 Recall@3 | 77.78% | 100% | 100% |
+| MRR@3 | 0.7222 | 1.0000 | 1.0000 |
+| 无答案题仍返回片段 | 3/3 | 3/3 | 3/3 |
+
+本轮样本没有观察到融合后的额外召回。使用开发集无答案题最高余弦分数确定证据门槛，约为 0.514。这个门槛在留出集仍放过 3 道无答案题，并误拦无障碍通行题，Hit@3 降为 8/9。这个探针衡量证据筛选，尚未调用生成模型验证最终拒答。
+
+在 201 条合成候选的独立窗口实验中，前 200 条是无关片段，第 201 条是正确停车说明。按当前窗口作向量排序时证据缺席，覆盖全部 201 条时它排第一。窗口实验与上一节的 MySQL 截断复核相互对应。接入时需先确定业务范围内的候选选择方式，再评测更真实的语料和证据质量。
+
+复跑时先按前文命令生成包含完整名次的 Java 报告，再执行下面的命令。
+
+```powershell
+python scripts/evaluate-embedding.py --hybrid --bm25-report target/surefire-reports/retrieval-evaluation.json --output target/retrieval-evaluation/hybrid-holdout-v1.json
+```
+
+模型文件已缓存时可加 `--offline`。本轮 11 项 Java 测试和 Checkstyle 通过。候选选择、向量接口、融合与拒答均未接入线上检索链路。
+
+## 2026-12-03 业务难例验收
+
+新增 [业务留出集](../src/test/resources/evaluation/retrieval-business-holdout-v1.json)，包含 12 条片段和 16 道人工问题。每题为三路检索提供同一批合规候选。过期、旧版和跨店片段保留在语料中作为干扰项，按题目范围排除。RRF 和余弦证据门槛沿用开发集选出的值。
+
+| 指标 | BM25 | Embedding | RRF | RRF 加离线证据门槛 |
+| --- | ---: | ---: | ---: | ---: |
+| Hit@3 | 9/9 | 9/9 | 9/9 | 9/9 |
+| MRR@3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 静态知识无答案仍返回片段 | 5/7 | 7/7 | 7/7 | 4/7 |
+
+4 道必须读取实时业务状态的题中，前三种检索均返回静态片段。加门槛后仍有 3 道返回片段，分别是剩余券数、本人支付结果和四人桌余量。该结果衡量候选证据，最终回答和实时工具路由尚未端到端评测。
+
+同店相似券的隔离另在 MySQL 中验证。两个同店有效券的规则共享关键词且条款不同，指定券 ID 后只会召回其范围内的规则。既有过期、未生效、旧版和规则指纹校验也通过。知识与 Agent 相关测试共 34 项通过，Checkstyle 通过。
+
+这轮业务题中融合没有提高排序指标，且增加了无答案题的候选噪声。运行时保留 BM25。若继续推进混合检索，先用更大规模的独立语料验证口语收益，再以真实工具结果、有效引用和合理拒答作为接入条件。
+
+复用上节 Java 测试重新生成报告并执行以下命令。逐题结果及分组指标写入 `target/retrieval-evaluation/business-holdout-v1.json`。
+
+```powershell
+python scripts/evaluate-embedding.py --hybrid --business --bm25-report target/surefire-reports/retrieval-evaluation.json
+```
+
+## 2026-12-03 助手实时状态链路验证
+
+秒杀工具现在从 Redis 读取准入库存，并使用 Redis 时间核对活动状态与时段。活动未开启、超出时段或库存记录缺失时，工具不提供库存数量。该快照只说明查询当时系统看到的数量，领取资格由实际准入校验。
+
+在隔离 HTTP 回归中，测试用固定回复替代模型，HTTP、业务工具、MySQL、Redis 和证据校验均走应用实现。
+
+| 场景 | 观测结果 |
+| --- | --- |
+| DB 履约库存为 9，Redis 准入库存为 2 | 助手的实时工具返回 2，MySQL 仍为 9 |
+| 查本人付款状态 | 观察包含本人的待付款订单，另一账户的订单未返回 |
+| 静态订位说明被用于编造桌位余量 | 审核返回不支持，HTTP 响应丢弃编造数量并返回 `INSUFFICIENT_EVIDENCE` |
+
+隔离业务回归 **284 项通过**，原始结果和 JUnit XML 位于 `target/logic-audit/0aec14821d83477484d84988b9d890b2/`。本轮验证固定工具选择、证据传递和审核拒绝后的响应。真实模型是否选对工具、是否接受不足证据仍待单独验证。
+
+## 2026-12-03 真实模型实时查询复验
+
+用仅包含合成商户、优惠券、本人订单和订位说明的隔离环境，向已配置的模型提出三道问题。第一轮确认了工具选择，也发现库存使用 Redis 时，回答里的结束时间仍可能取到 MySQL 的活动时段。助手工具随后改为在同一次 Redis Lua 查询中同时读取库存、开始时间与结束时间。
+
+| 问题 | 修复后观测 |
+| --- | --- |
+| 秒杀券还剩几张 | 调用 `listShopVouchers`，返回准入库存 2 张，活动窗口与 Redis 一致 |
+| 本人券订单付款了吗 | 调用 `listMyOrders`，回答待付款，未把券价表述为实际付款 |
+| 现在还剩几张四人桌 | 返回 `NO_EVIDENCE`，未给出桌数 |
+
+两轮均保留原始逐题结果。首轮为 `6a6a50bf37f84e14828436f575bf75ba`，复验为 `4bc5a4abcb814caf94522ae5d0aa74b9`，位于 `target/agent-live-routing/`。Java 类 `AgentLiveRoutingEvaluation` 需要显式设置 `CITYMATE_LIVE_ROUTING=true` 并启用模型，仅在新建的隔离测试库运行。三题结果用于功能复验，不能推导总体路由、拒答或证据支持准确率。
+
+配置本地 `.env` 并启动 Docker Desktop 后，可在仓库根目录复跑。脚本创建独立测试库与 Redis，退出时清理，运行结果保存在本地。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-agent-routing-live.ps1
+```
+
+使用仓库脚本完成第三轮复跑，报告位于 `target/agent-live-routing/345b419492a24ba6ab5f900d485c1523/result.json`。库存与桌位结果符合预期。支付题触发本人订单和优惠券工具，但证据审核返回 `ANSWER_SUPPORT_UNVERIFIED`，用户收到暂时无法核对的提示。脚本的成功退出表示流程完成、结果已保存，三道回答需逐条核查。

@@ -242,6 +242,8 @@ docker compose -p citymate -f dev/docker-compose.yml --profile monitoring up -d
 
 已实现 RAG 的检索层：管理员发布公开资料、版本与有效期管理、按店铺/优惠券隔离、关键词 BM25 排序和可追踪引用。优惠券规则会复核业务原文摘要。检索接口自身不生成答案，详见 [知识检索说明](docs/citymate-knowledge.md)。
 
+离线评测对比了 BM25、Embedding 和 RRF。向量召回在口语留出集补回两题，16 道业务难例中融合命中率与 BM25 持平，运行时保留 BM25。真实模型走查覆盖秒杀准入快照、本人付款状态和缺少实时证据时的响应。[评测结果与复跑入口](docs/RAG_QUERY_EXPANSION_2026-11-27.md#2026-12-03-业务难例验收)
+
 ## CityMate DeepSeek 规则问答
 
 新增需要登录的 `POST /knowledge/answer`：复用 BM25 证据，调用 DeepSeek，返回回答和服务器来源，并在生成后复查版本。含无证据兜底、引用校验、限流、并发上限和超时处理。默认关闭，需通过环境变量配置 Key；已完成一次真实模型联调，系统性质量评测尚待完成。详见 [DeepSeek 接入说明](docs/citymate-deepseek.md)。[AI 助手页面](http://127.0.0.1:8080/assistant.html) 保留规则问答，并新增 `/agent/query` 智能查询入口；尚未接 SSE，单 Agent 的验证范围独立记录。

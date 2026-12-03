@@ -7,6 +7,7 @@ import com.citymate.dto.Result;
 import com.citymate.dto.ShopSearchDTO;
 import com.citymate.dto.UserDTO;
 import com.citymate.entity.Voucher;
+import com.citymate.reliability.RedisScripts;
 import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IQueryToolService;
 import com.citymate.service.ISeckillService;
@@ -14,6 +15,9 @@ import com.citymate.service.IShopService;
 import com.citymate.service.IVoucherOrderService;
 import com.citymate.service.IVoucherService;
 import com.citymate.utils.UserHolder;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -35,6 +39,8 @@ import java.util.stream.Collectors;
 import javax.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 /** 仅包装四个只读业务查询；不反射调用任意 Service，不提供领券或管理操作。 */
@@ -46,10 +52,14 @@ public class QueryToolServiceImpl implements IQueryToolService {
           new LinkedHashSet<>(
               Arrays.asList("searchShops", "listShopVouchers", "listMyOrders", "getClaimStatus")));
 
+  private static final DefaultRedisScript<List> ADMISSION_SNAPSHOT =
+      RedisScripts.list("seckill-read-admission-stock.lua");
+
   private final IShopService shops;
   private final IVoucherService vouchers;
   private final IVoucherOrderService orders;
   private final ISeckillService claims;
+  private final StringRedisTemplate redis;
   private final ThreadPoolExecutor workers =
       new ThreadPoolExecutor(
           2,
@@ -71,11 +81,13 @@ public class QueryToolServiceImpl implements IQueryToolService {
       IShopService shops,
       IVoucherService vouchers,
       IVoucherOrderService orders,
-      ISeckillService claims) {
+      ISeckillService claims,
+      StringRedisTemplate redis) {
     this.shops = shops;
     this.vouchers = vouchers;
     this.orders = orders;
     this.claims = claims;
+    this.redis = redis;
   }
 
   @Override
@@ -205,21 +217,44 @@ public class QueryToolServiceImpl implements IQueryToolService {
             && Boolean.TRUE.equals(snapshot.getTermsFrozen())) {
           VoucherTerms.applyFrozen(fresh, snapshot);
         }
-        fresh.setStock(snapshot.getStock());
-        fresh.setBeginTime(snapshot.getBeginTime());
-        fresh.setEndTime(snapshot.getEndTime());
-        fresh.setOrderable(
-            Integer.valueOf(0).equals(fresh.getType())
-                || (Integer.valueOf(1).equals(fresh.getType())
-                    && Integer.valueOf(1).equals(snapshot.getType())
-                    && Boolean.TRUE.equals(snapshot.getOrderable())));
+        if (Integer.valueOf(1).equals(fresh.getType())) {
+          addAdmissionSnapshot(fresh);
+        } else {
+          fresh.setOrderable(Integer.valueOf(0).equals(fresh.getType()));
+        }
         rows.add(fresh);
       }
     }
     Map<String, Object> data = QueryToolViews.rows(rows, limit, QueryToolViews::voucher);
     data.put("truncated", catalog.size() > limit);
-    data.put("note", "金额已批量复核，库存和窗口来自实时查询；资格尚未核验，不能保证领取成功");
+    data.put("note", "金额已批量复核。秒杀库存是准入快照，缺失时无法确认。资格尚未核验，不能保证领取成功");
     return QueryToolResult.ok(tool, Collections.unmodifiableMap(data), null);
+  }
+
+  private void addAdmissionSnapshot(Voucher voucher) {
+    List<String> keys = Arrays.asList(
+        "seckill:stock:" + voucher.getId(), "seckill:activity:" + voucher.getId());
+    List<?> snapshot = redis.execute(ADMISSION_SNAPSHOT, keys);
+    voucher.setOrderable(false);
+    voucher.setStock(null);
+    voucher.setBeginTime(null);
+    voucher.setEndTime(null);
+    if (snapshot == null || snapshot.size() != 3) {
+      return;
+    }
+    long remaining = ((Number) snapshot.get(0)).longValue();
+    if (remaining < 0 || remaining > Integer.MAX_VALUE) {
+      return;
+    }
+    voucher.setStock((int) remaining);
+    voucher.setBeginTime(admissionTime(snapshot.get(1)));
+    voucher.setEndTime(admissionTime(snapshot.get(2)));
+    voucher.setOrderable(remaining > 0);
+  }
+
+  private LocalDateTime admissionTime(Object millis) {
+    return LocalDateTime.ofInstant(
+        Instant.ofEpochMilli(((Number) millis).longValue()), ZoneId.systemDefault());
   }
 
   private static QueryToolResult rejected(String tool) {

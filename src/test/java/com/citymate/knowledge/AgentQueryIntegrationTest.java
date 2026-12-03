@@ -1,6 +1,8 @@
 package com.citymate.knowledge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -15,6 +17,11 @@ import com.citymate.service.IKnowledgeService;
 import com.citymate.utils.RedisConstants;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -164,6 +171,115 @@ class AgentQueryIntegrationTest {
         data.path("observations").get(0).path("result").path("data").path("items").size() > 0);
     assertEquals(
         before, jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order", Integer.class));
+  }
+
+  @Test
+  void agentReadsRedisAdmissionStockInsteadOfTheDatabaseStock() throws Exception {
+    long voucherId = 991082L;
+    jdbc.update(
+        "INSERT INTO tb_voucher(id,shop_id,title,rules,pay_value,actual_value,type,status) "
+            + "VALUES(?,1,'aurora offer','demo only',500,1000,1,1)",
+        voucherId);
+    jdbc.update(
+        "INSERT INTO tb_seckill_voucher(voucher_id,stock,begin_time,end_time) "
+            + "VALUES(?,9,TIMESTAMPADD(HOUR,-1,NOW()),TIMESTAMPADD(HOUR,1,NOW()))",
+        voucherId);
+    cache.invalidate("cache:voucher-list:1");
+    String activity = "seckill:activity:" + voucherId;
+    long now = System.currentTimeMillis();
+    redis.opsForHash().put(activity, "state", "ACTIVE");
+    redis.opsForHash().put(activity, "begin", Long.toString(now - 60000));
+    redis.opsForHash().put(activity, "end", Long.toString(now + 60000));
+    redis.opsForValue().set("seckill:stock:" + voucherId, "2");
+
+    scriptedReply("listShopVouchers", "{\"shopId\":\"1\",\"limit\":20}", "这张秒杀券还剩2张。");
+    supportWithTool("\"stock\":2");
+    JsonNode data = answer("极光秒杀券现在还剩几张？");
+    assertEquals("ANSWERED", data.path("status").asText());
+    JsonNode items = data.path("observations").get(0).path("result").path("data").path("items");
+    JsonNode matching = null;
+    for (JsonNode item : items) {
+      if (Long.toString(voucherId).equals(item.path("voucherId").asText())) {
+        matching = item;
+      }
+    }
+    assertNotNull(matching);
+    assertEquals(2, matching.path("stock").asInt());
+    assertEquals(LocalDateTime.ofInstant(Instant.ofEpochMilli(now + 60000), ZoneId.systemDefault()),
+        LocalDateTime.parse(matching.path("endTime").asText()));
+    assertTrue(matching.path("availableAtQuery").asBoolean());
+    assertEquals(0, data.path("sources").size());
+    assertEquals(9, jdbc.queryForObject(
+        "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?", Integer.class, voucherId));
+    redis.delete(Arrays.asList(activity, "seckill:stock:" + voucherId));
+  }
+
+  @Test
+  void agentUsesOwnedOrderForPaymentAndOmitsOtherUsersOrder() throws Exception {
+    jdbc.update(
+        "INSERT INTO tb_voucher_order(id,user_id,voucher_id,status,pay_value_snapshot) "
+            + "VALUES(991091,1010,991089,1,500),(991092,1012,991089,2,500)");
+    scriptedReply("listMyOrders", "{}", "你的订单目前待付款，尚未支付。");
+    supportWithTool("待付款，尚未支付");
+    JsonNode data = answer("我的代金券已经付款了吗？");
+    assertEquals("ANSWERED", data.path("status").asText());
+    assertEquals("listMyOrders", data.path("steps").get(0).path("tool").asText());
+    JsonNode items = data.path("observations").get(0).path("result").path("data").path("items");
+    assertTrue(items.toString().contains("991091"));
+    assertFalse(items.toString().contains("991092"));
+    assertEquals(0, data.path("sources").size());
+  }
+
+  @Test
+  void agentDoesNotReturnInventedTableCountWhenReviewRejectsStaticEvidence() throws Exception {
+    KnowledgePublishRequest source = new KnowledgePublishRequest();
+    source.setSourceKey("agent-tables-" + UUID.randomUUID());
+    source.setTitle("霁月订位与桌位说明");
+    source.setKind("PLATFORM_FAQ");
+    source.setExpectedVersion(0);
+    String quote = "霁月订位请电话联系，店内桌位余量会实时变化";
+    source.setContent(quote + "。");
+    assertTrue(knowledge.publish(source).getSuccess());
+    scriptedReply(
+        "searchKnowledge", "{\"query\":\"霁月订位桌位\"}", "现在确定还有12张桌子。", 1);
+    when(model.completeBounded(anyString(), contains(quote), anyInt()))
+        .thenReturn("{\"supported\":false}");
+    JsonNode data = answer("霁月现在还剩几张桌位？");
+    assertEquals("INSUFFICIENT_EVIDENCE", data.path("status").asText());
+    assertEquals("ANSWER_SUPPORT_UNSUPPORTED", data.path("failureReason").asText());
+    assertFalse(data.path("answer").asText().contains("12"));
+    verify(model).completeBounded(anyString(), contains(quote), anyInt());
+  }
+
+  private JsonNode answer(String question) throws Exception {
+    String request = json.createObjectNode().put("query", question).toString();
+    ResponseEntity<String> response = post(true, request);
+    assertEquals(200, response.getStatusCodeValue());
+    return json.readTree(response.getBody()).path("data");
+  }
+
+  private void scriptedReply(String tool, String arguments, String answer, int... citations) {
+    ObjectNode call = json.createObjectNode().put("finish_reason", "tool_calls");
+    ObjectNode function = call.putObject("message").putArray("tool_calls").addObject()
+        .put("id", "live-read").put("type", "function").putObject("function");
+    function.put("name", tool).put("arguments", arguments);
+    ObjectNode payload = json.createObjectNode().put("needsClarification", false)
+        .put("answer", answer);
+    ArrayNode cited = payload.putArray("citations");
+    for (int citation : citations) {
+      cited.add(citation);
+    }
+    ObjectNode end = json.createObjectNode().put("finish_reason", "stop");
+    end.putObject("message").put("content", payload.toString());
+    when(model.toolTurn(anyList(), anyList(), anyInt())).thenReturn(call, end);
+  }
+
+  private void supportWithTool(String quote) {
+    ObjectNode response = json.createObjectNode().put("supported", true);
+    response.putArray("checks").addObject().put("sentenceId", 1).putArray("witnesses").addObject()
+        .put("sourceType", "TOOL").put("sourceId", 1).put("quote", quote);
+    when(model.completeBounded(anyString(), contains(quote), anyInt()))
+        .thenReturn(response.toString());
   }
 
   @Test

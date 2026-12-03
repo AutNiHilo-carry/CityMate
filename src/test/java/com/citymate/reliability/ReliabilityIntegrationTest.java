@@ -66,6 +66,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
@@ -599,6 +600,68 @@ class ReliabilityIntegrationTest {
   }
 
   @Test
+  void assistantSeckillTicketCanRetryWhenAdmissionDidNotAcceptIt() {
+    user(24001);
+    String terms = checkoutTerms(SKU);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 1, terms));
+    redis.rename("stream.orders", "stream.orders:test-backup");
+    redis.opsForValue().set("stream.orders", "unavailable for admission");
+    try {
+      assertFalse(orders.seckillVoucher(SKU, ticket, terms).getSuccess());
+      assertEquals("1", redis.opsForValue().get("seckill:stock:" + SKU));
+      assertFalse(coordinator.queryReservationStatus(ticket, 24001L).getSuccess());
+    } finally {
+      redis.rename("stream.orders:test-backup", "stream.orders");
+    }
+
+    assertEquals(ticket, orders.seckillVoucher(SKU, ticket, terms).getData());
+    assertThrows(
+        ResponseStatusException.class, () -> orders.seckillVoucher(SKU, ticket, terms));
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(1L, redis.opsForStream().size("stream.orders"));
+    handle(read().get(0));
+    assertEquals(1L, jdbc.queryForObject(
+        "SELECT COUNT(*) FROM tb_voucher_order WHERE id=?", Long.class, ticket));
+    assertEquals(0, jdbc.queryForObject(
+        "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?", Integer.class, SKU));
+  }
+
+  @Test
+  void assistantOrdinaryClaimCanRetryAfterOrderAndReceiptRollback() {
+    jdbc.update("UPDATE tb_voucher SET type=0,pay_value=100 WHERE id=?", SKU);
+    user(24001);
+    String terms = checkoutTerms(SKU);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 0, terms));
+    jdbc.execute(
+        "CREATE TRIGGER reject_claim_order_event BEFORE INSERT ON tb_business_outbox "
+            + "FOR EACH ROW BEGIN IF NEW.kind='ORDER_CREATED' AND NEW.aggregate_id=" + ticket
+            + " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reject claim order event'; "
+            + "END IF; END");
+    try {
+      assertThrows(
+          DataAccessException.class,
+          () -> orders.orderOrdinaryVoucher(SKU, ticket, terms));
+      assertFalse(orders.queryMyOrder(ticket).getSuccess());
+      assertEquals(0L, jdbc.queryForObject(
+          "SELECT COUNT(*) FROM tb_ordinary_claim_receipt WHERE claim_id=?", Long.class, ticket));
+    } finally {
+      jdbc.execute("DROP TRIGGER IF EXISTS reject_claim_order_event");
+    }
+
+    assertEquals(ticket, orders.orderOrdinaryVoucher(SKU, ticket, terms).getData());
+    assertEquals(ticket, jdbc.queryForObject(
+        "SELECT order_id FROM tb_ordinary_claim_receipt WHERE claim_id=?", Long.class, ticket));
+    assertTrue(orders.cancelUnpaidOrdinaryOrder(ticket).getSuccess());
+    assertThrows(
+        ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(SKU, ticket, terms));
+    assertEquals(1L, jdbc.queryForObject(
+        "SELECT COUNT(*) FROM tb_voucher_order WHERE voucher_id=?", Long.class, SKU));
+    assertEquals(1L, jdbc.queryForObject(
+        "SELECT COUNT(*) FROM tb_business_outbox WHERE kind='ORDER_CREATED' AND aggregate_id=?",
+        Long.class, ticket));
+  }
+
+  @Test
   void assistantOrdinaryRetryCanLocateReusedOrderThroughTheConfirmationNumber() {
     jdbc.update("UPDATE tb_voucher SET type=0,pay_value=100 WHERE id=?", SKU);
     user(24001);
@@ -609,6 +672,9 @@ class ReliabilityIntegrationTest {
     assertEquals(original, orders.orderOrdinaryVoucher(SKU, ticket, null).getData());
     assertThrows(
         ResponseStatusException.class, () -> orders.orderOrdinaryVoucher(SKU, ticket, null));
+
+    redis.delete("assistant:claim:" + ticket);
+    assertFalse(Boolean.TRUE.equals(redis.hasKey("assistant:claim-result:24001:0:" + ticket)));
 
     String path = "/voucher-order/" + ticket + "?claim=true";
     Map<?, ?> receipt = queryClaimAs(path, 24001);

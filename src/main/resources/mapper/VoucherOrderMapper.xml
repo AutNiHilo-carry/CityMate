@@ -61,6 +61,15 @@
         WHERE user_id=#{userId} AND voucher_id=#{voucherId} FOR UPDATE
     </select>
 
+    <select id="selectOrdinaryClaimOrder" resultType="Long">
+        SELECT order_id FROM tb_ordinary_claim_receipt WHERE claim_id=#{claimId} AND user_id=#{userId}
+    </select>
+
+    <insert id="insertOrdinaryClaimReceipt">
+        INSERT INTO tb_ordinary_claim_receipt(claim_id,user_id,order_id)
+        VALUES(#{claimId},#{userId},#{orderId})
+    </insert>
+
     <insert id="insertEventHistory">
         INSERT IGNORE INTO tb_order_event_history(event_id,order_id,event_type,occurred_at)
         VALUES(#{eventId},#{orderId},#{eventType},#{occurredAt})

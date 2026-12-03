@@ -37,6 +37,11 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
   List<Map<String, Object>> lockOrdinarySlot(
       @Param("userId") Long userId, @Param("voucherId") Long voucherId);
 
+  Long selectOrdinaryClaimOrder(@Param("claimId") long claimId, @Param("userId") long userId);
+
+  int insertOrdinaryClaimReceipt(
+      @Param("claimId") long claimId, @Param("userId") long userId, @Param("orderId") long orderId);
+
   int insertEventHistory(
       @Param("eventId") Long eventId,
       @Param("orderId") Long orderId,

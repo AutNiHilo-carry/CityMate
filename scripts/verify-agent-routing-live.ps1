@@ -62,7 +62,12 @@ try {
   if ($testExit -ne 0) { throw "Routing evaluation failed. See $folder." }
   $report = Join-Path $folder 'result.json'
   if (-not (Test-Path -LiteralPath $report)) { throw "No model results. See $folder." }
-  Write-Output "Three live responses recorded for review in $report"
+  $graded = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
+  foreach ($case in $graded.cases) {
+    Write-Output "$($case.id) passed=$($case.passed) status=$($case.status)"
+  }
+  Write-Output "Live routing checks passed $($graded.passedCount)/$($graded.caseCount). Report: $report"
+  if (-not $graded.allPassed) { throw "One or more live routing checks failed. See $report." }
 } finally {
   if ($started) {
     docker @compose down -v

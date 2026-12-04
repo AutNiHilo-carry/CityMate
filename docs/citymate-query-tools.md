@@ -7,7 +7,7 @@
 | 名称 | 参数 | 行为 |
 | --- | --- | --- |
 | `searchShops` | 必填 `typeId`；可选 keyword、area、maxPrice、minScore、hasVoucher、x、y、page、size、sort | 复用商户组合搜索，最多返回 20 条 |
-| `listShopVouchers` | 必填 `shopId`；可选 limit，默认 10、最大 20 | 复用券目录和实时活动查询，对选中的券批量复核当前元数据与金额 |
+| `listShopVouchers` | 必填 `shopId`；可选 limit，默认 10、最大 20 | 从 MySQL 查询在售券和已冻结条款，批量读取 Redis 秒杀准入快照 |
 | `listMyOrders` | 可选 page、heldOnly，默认 1、false | 查询当前已登录用户的订单，每页最多 20 条 |
 | `getClaimStatus` | 必填 `orderId` | 查询当前用户的秒杀请求进度，其他用户不可读取 |
 
@@ -62,3 +62,5 @@ docker compose -p hmdp-optimization-test -f dev/docker-compose.test.yml run --rm
 不要将集成测试连接到业务数据库；测试在写入前检查数据库名。
 
 下一阶段再增加轻量 RAG；每轮 Agent 的工具调用次数、总预算和领取确认流程将在接模型及写工具阶段实现。
+
+当秒杀准入快照连接失败或超过子查询时限时，工具仍返回已查到的普通券和券条款。响应标记 `admissionSnapshotUnavailable=true`，省略秒杀库存和时段，秒杀券不可提交领取。批量快照在一次 Lua 执行中使用同一 Redis 时钟，每张券独立判断活动是否有效。这个降级覆盖查券工具，助手入口的登录和限流仍依赖 Redis。

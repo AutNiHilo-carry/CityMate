@@ -8,7 +8,10 @@ import com.citymate.dto.QueryToolResult;
 import com.citymate.dto.QueryToolResult.Status;
 import com.citymate.dto.UserDTO;
 import com.citymate.service.IQueryToolService;
+import com.citymate.service.ISeckillService;
+import com.citymate.service.IShopService;
 import com.citymate.service.IVoucherOrderService;
+import com.citymate.service.IVoucherService;
 import com.citymate.utils.UserHolder;
 import java.util.HashMap;
 import java.util.List;
@@ -18,6 +21,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 只允许在现有隔离测试 Compose 的独立数据库中执行。 */
@@ -33,6 +38,9 @@ class QueryToolsIntegrationTest {
   @Autowired private IQueryToolService tools;
   @Autowired private IVoucherOrderService orders;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private IShopService shops;
+  @Autowired private IVoucherService vouchers;
+  @Autowired private ISeckillService claims;
 
   @BeforeEach
   void isolate() {
@@ -84,6 +92,35 @@ class QueryToolsIntegrationTest {
       assertEquals(original - 1, ((Number) second.get("payCents")).longValue());
     } finally {
       jdbc.update("UPDATE tb_voucher SET pay_value=? WHERE id=1", original);
+    }
+  }
+
+  @Test
+  void catalogueSurvivesAnUnreachableAdmissionRedis() {
+    jdbc.update(
+        "INSERT INTO tb_voucher(id,shop_id,title,pay_value,actual_value,type,status) "
+            + "VALUES(990711,990710,'ordinary fixture',100,200,0,1),"
+            + "(990712,990710,'seckill fixture',300,500,1,1)");
+    // Closed TCP endpoint in the isolated audit container, using the actual Redis client.
+    LettuceConnectionFactory offline = new LettuceConnectionFactory("127.0.0.1", 1);
+    offline.afterPropertiesSet();
+    QueryToolServiceImpl isolated =
+        new QueryToolServiceImpl(shops, vouchers, orders, claims, new StringRedisTemplate(offline));
+    try {
+      QueryToolResult result =
+          isolated.execute("listShopVouchers", arguments("shopId", 990710));
+      List<Map<String, Object>> items = rows(result);
+      assertEquals(true, result.getData().get("admissionSnapshotUnavailable"));
+      assertEquals(2, items.size());
+      assertEquals(100L, items.get(0).get("payCents"));
+      assertEquals(true, items.get(0).get("availableAtQuery"));
+      assertEquals(false, items.get(1).get("availableAtQuery"));
+      assertFalse(items.get(1).containsKey("stock"));
+      assertFalse(items.get(1).containsKey("endTime"));
+    } finally {
+      isolated.close();
+      offline.destroy();
+      jdbc.update("DELETE FROM tb_voucher WHERE id IN (990711,990712)");
     }
   }
 

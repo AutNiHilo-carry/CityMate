@@ -8,7 +8,6 @@ import com.citymate.dto.ShopSearchDTO;
 import com.citymate.dto.UserDTO;
 import com.citymate.entity.Voucher;
 import com.citymate.reliability.RedisScripts;
-import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IQueryToolService;
 import com.citymate.service.ISeckillService;
 import com.citymate.service.IShopService;
@@ -30,12 +29,12 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import javax.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -73,6 +72,15 @@ public class QueryToolServiceImpl implements IQueryToolService {
             return thread;
           },
           new ThreadPoolExecutor.AbortPolicy());
+
+  // A Redis stall must leave time to return the already-loaded catalogue.
+  private final ThreadPoolExecutor admissionReads = new ThreadPoolExecutor(
+      2, 2, 0, TimeUnit.SECONDS, new SynchronousQueue<>(),
+      task -> {
+        Thread thread = new Thread(task, "citymate-admission-read");
+        thread.setDaemon(true);
+        return thread;
+      });
 
   @Value("${hmdp.agent.query-tools.timeout-ms:3000}")
   private long timeoutMillis = 3000;
@@ -191,55 +199,57 @@ public class QueryToolServiceImpl implements IQueryToolService {
     return QueryToolResult.ok(tool, Collections.unmodifiableMap(data), result.getTotal());
   }
 
-  @SuppressWarnings("unchecked")
   private QueryToolResult voucherResult(String tool, long shopId, int limit) {
-    Result<?> result = vouchers.queryVoucherOfShop(shopId);
-    if (!Boolean.TRUE.equals(result.getSuccess())) {
-      return rejected(tool);
+    List<Voucher> catalog = vouchers.listCurrentShopVouchers(shopId, limit + 1);
+    List<Voucher> rows = catalog.subList(0, Math.min(limit, catalog.size()));
+    List<Voucher> seckill = new ArrayList<>();
+    List<String> keys = new ArrayList<>();
+    for (Voucher voucher : rows) {
+      voucher.setOrderable(Integer.valueOf(0).equals(voucher.getType()));
+      if (Integer.valueOf(1).equals(voucher.getType())) {
+        seckill.add(voucher);
+        keys.add("seckill:stock:" + voucher.getId());
+        keys.add("seckill:activity:" + voucher.getId());
+      }
     }
-    List<Voucher> catalog = (List<Voucher>) result.getData();
-    List<Voucher> selected = catalog.subList(0, Math.min(limit, catalog.size()));
-    List<Voucher> rows = new ArrayList<>();
-    if (!selected.isEmpty()) {
-      // 复用目录与实时活动查询，再批量读当前券元数据，避免把缓存旧价当作现价。
-      Map<Long, Voucher> current =
-          vouchers.listByIds(selected.stream().map(Voucher::getId).collect(Collectors.toList()))
-              .stream()
-              .collect(Collectors.toMap(Voucher::getId, voucher -> voucher));
-      for (Voucher snapshot : selected) {
-        Voucher fresh = current.get(snapshot.getId());
-        if (fresh == null
-            || !Long.valueOf(shopId).equals(fresh.getShopId())
-            || !Integer.valueOf(1).equals(fresh.getStatus())) {
-          continue;
-        }
-        if (Integer.valueOf(1).equals(fresh.getType())
-            && Boolean.TRUE.equals(snapshot.getTermsFrozen())) {
-          VoucherTerms.applyFrozen(fresh, snapshot);
-        }
-        if (Integer.valueOf(1).equals(fresh.getType())) {
-          addAdmissionSnapshot(fresh);
-        } else {
-          fresh.setOrderable(Integer.valueOf(0).equals(fresh.getType()));
-        }
-        rows.add(fresh);
+    List<?> snapshots = keys.isEmpty() ? Collections.emptyList() : readAdmissionSnapshots(keys);
+    boolean unavailable = snapshots == null || snapshots.size() != seckill.size();
+    if (!unavailable) {
+      for (int index = 0; index < seckill.size(); index++) {
+        applyAdmissionSnapshot(seckill.get(index), snapshots.get(index));
       }
     }
     Map<String, Object> data = QueryToolViews.rows(rows, limit, QueryToolViews::voucher);
     data.put("truncated", catalog.size() > limit);
+    data.put("admissionSnapshotUnavailable", unavailable);
     data.put("note", "金额已批量复核。秒杀库存是准入快照，缺失时无法确认。资格尚未核验，不能保证领取成功");
     return QueryToolResult.ok(tool, Collections.unmodifiableMap(data), null);
   }
 
-  private void addAdmissionSnapshot(Voucher voucher) {
-    List<String> keys = Arrays.asList(
-        "seckill:stock:" + voucher.getId(), "seckill:activity:" + voucher.getId());
-    List<?> snapshot = redis.execute(ADMISSION_SNAPSHOT, keys);
-    voucher.setOrderable(false);
-    voucher.setStock(null);
-    voucher.setBeginTime(null);
-    voucher.setEndTime(null);
-    if (snapshot == null || snapshot.size() != 3) {
+  private List<?> readAdmissionSnapshots(List<String> keys) {
+    Future<List<?>> pending = null;
+    try {
+      pending = admissionReads.submit(() -> redis.execute(ADMISSION_SNAPSHOT, keys));
+      return pending.get(Math.max(1, Math.min(500, timeoutMillis / 3)), TimeUnit.MILLISECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return null;
+    } catch (ExecutionException | TimeoutException | RejectedExecutionException unavailable) {
+      log.warn("秒杀准入快照暂时不可用: {}", unavailable.getClass().getSimpleName());
+      return null;
+    } finally {
+      if (pending != null && !pending.isDone()) {
+        pending.cancel(true);
+      }
+    }
+  }
+
+  private void applyAdmissionSnapshot(Voucher voucher, Object value) {
+    if (!(value instanceof List)) {
+      return;
+    }
+    List<?> snapshot = (List<?>) value;
+    if (snapshot.size() != 3) {
       return;
     }
     long remaining = ((Number) snapshot.get(0)).longValue();
@@ -283,5 +293,6 @@ public class QueryToolServiceImpl implements IQueryToolService {
   @PreDestroy
   public void close() {
     workers.shutdownNow();
+    admissionReads.shutdownNow();
   }
 }

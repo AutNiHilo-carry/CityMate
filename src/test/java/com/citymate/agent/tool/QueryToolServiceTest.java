@@ -223,39 +223,58 @@ class QueryToolServiceTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
-  void vouchersRecheckCurrentPriceAndKeepStockSeparateFromEligibility() {
-    Voucher old =
-        new Voucher()
-            .setId(1L)
-            .setShopId(2L)
-            .setPayValue(100L)
-            .setStock(3)
-            .setType(1)
-            .setOrderable(true);
-    Voucher current =
-        new Voucher().setId(1L).setShopId(2L).setStatus(1).setType(1).setPayValue(200L);
-    when(vouchers.queryVoucherOfShop(2L))
-        .thenReturn(Result.ok(Arrays.asList(old, new Voucher().setId(2L))));
-    when(vouchers.listByIds(Collections.singletonList(1L)))
-        .thenReturn(Collections.singletonList(current));
-    when(redis.execute(any(), eq(Arrays.asList("seckill:stock:1", "seckill:activity:1"))))
-        .thenReturn(Arrays.asList(2L, 1000L, 2000L), Collections.emptyList());
-    QueryToolResult result = tools.execute("listShopVouchers", arguments("shopId", 2, "limit", 1));
+  void vouchersBatchAdmissionSnapshotsAndKeepUnavailableStockUnknown() {
+    when(vouchers.listCurrentShopVouchers(2L, 3)).thenAnswer(invocation -> Arrays.asList(
+        voucher(1, 1), voucher(2, 1), voucher(3, 0)));
+    List<String> keys = Arrays.asList(
+        "seckill:stock:1", "seckill:activity:1", "seckill:stock:2", "seckill:activity:2");
+    when(redis.execute(any(), eq(keys))).thenReturn(
+        Arrays.asList(Arrays.asList(2L, 1000L, 2000L), Collections.emptyList()));
+    QueryToolResult result = tools.execute("listShopVouchers", arguments("shopId", 2, "limit", 2));
     assertEquals(Status.OK, result.getStatus());
     assertEquals(true, result.getData().get("truncated"));
-    Map<String, Object> row = ((List<Map<String, Object>>) result.getData().get("items")).get(0);
-    assertEquals(200L, row.get("payCents"));
-    assertEquals(2, row.get("stock"));
-    QueryToolResult paused = tools.execute("listShopVouchers", arguments("shopId", 2, "limit", 1));
-    Map<String, Object> pausedRow =
-        ((List<Map<String, Object>>) paused.getData().get("items")).get(0);
-    assertFalse(pausedRow.containsKey("stock"));
-    assertFalse(pausedRow.containsKey("endTime"));
-    assertEquals(false, pausedRow.get("availableAtQuery"));
-    assertEquals(true, row.get("availableAtQuery"));
-    assertTrue(result.getData().get("note").toString().contains("资格尚未核验"));
-    assertEquals(100L, old.getPayValue());
+    assertEquals(false, result.getData().get("admissionSnapshotUnavailable"));
+    List<Map<String, Object>> rows = voucherRows(result);
+    assertEquals(200L, rows.get(0).get("payCents"));
+    assertEquals(2, rows.get(0).get("stock"));
+    assertEquals(true, rows.get(0).get("availableAtQuery"));
+    assertFalse(rows.get(1).containsKey("stock"));
+    assertFalse(rows.get(1).containsKey("endTime"));
+    assertEquals(false, rows.get(1).get("availableAtQuery"));
+    verify(redis).execute(any(), eq(keys));
+  }
+
+  @Test
+  void vouchersPreserveCatalogueWhenRedisThrowsOrStalls() {
+    when(vouchers.listCurrentShopVouchers(2L, 11)).thenAnswer(invocation -> Arrays.asList(
+        voucher(1, 0), voucher(2, 1)));
+    List<String> keys = Arrays.asList("seckill:stock:2", "seckill:activity:2");
+    when(redis.execute(any(), eq(keys)))
+        .thenThrow(new IllegalStateException("simulated Redis error"))
+        .thenAnswer(invocation -> {
+          new CountDownLatch(1).await();
+          return null;
+        });
+    for (int attempt = 0; attempt < 2; attempt++) {
+      QueryToolResult result = tools.execute("listShopVouchers", arguments("shopId", 2));
+      assertEquals(Status.OK, result.getStatus());
+      assertEquals(true, result.getData().get("admissionSnapshotUnavailable"));
+      List<Map<String, Object>> rows = voucherRows(result);
+      assertEquals(200L, rows.get(0).get("payCents"));
+      assertEquals(true, rows.get(0).get("availableAtQuery"));
+      assertEquals(false, rows.get(1).get("availableAtQuery"));
+      assertFalse(rows.get(1).containsKey("stock"));
+      assertFalse(rows.get(1).containsKey("endTime"));
+    }
+  }
+
+  private static Voucher voucher(long id, int type) {
+    return new Voucher().setId(id).setShopId(2L).setType(type).setPayValue(200L);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> voucherRows(QueryToolResult result) {
+    return (List<Map<String, Object>>) result.getData().get("items");
   }
 
   @Test

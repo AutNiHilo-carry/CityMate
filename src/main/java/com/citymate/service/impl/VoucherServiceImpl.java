@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import javax.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -118,6 +119,21 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
     }
     // 返回结果
     return Result.ok(vouchers);
+  }
+
+  @Override
+  public List<Voucher> listCurrentShopVouchers(long shopId, int limit) {
+    List<Voucher> rows = baseMapper.selectActiveShopVouchers(shopId, limit);
+    Map<Long, Voucher> seckill = rows.stream()
+        .filter(voucher -> Integer.valueOf(1).equals(voucher.getType()))
+        .collect(Collectors.toMap(Voucher::getId, voucher -> voucher));
+    if (!seckill.isEmpty()) {
+      for (Voucher frozen : seckillVoucherMapper.selectFrozenTermsByIds(
+          new ArrayList<>(seckill.keySet()))) {
+        VoucherTerms.applyFrozen(seckill.get(frozen.getId()), frozen);
+      }
+    }
+    return rows;
   }
 
   @Override

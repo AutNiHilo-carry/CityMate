@@ -17,6 +17,13 @@
         WHERE shop_id=#{shopId} AND status=1
         ORDER BY id
     </select>
+    <select id="selectActiveShopVouchers" resultType="com.citymate.entity.Voucher">
+        SELECT id, shop_id, title, rules, pay_value, actual_value, type
+        FROM tb_voucher
+        WHERE shop_id=#{shopId} AND status=1
+        ORDER BY id
+        LIMIT #{limit}
+    </select>
     <select id="selectForCheckout" resultType="com.citymate.entity.Voucher">
         SELECT id, shop_id, status, type, title, rules, pay_value, actual_value
         FROM tb_voucher WHERE id=#{voucherId} FOR UPDATE

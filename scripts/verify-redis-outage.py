@@ -16,11 +16,11 @@ recovery = relay.recovery
 REDIS = recovery.PROJECT+'-redis-1'
 
 
-def attempt(port, path, token):
+def attempt(port, path, token, method='POST'):
     began = time.monotonic()
     connection = http.client.HTTPConnection('127.0.0.1',port,timeout=30)
     try:
-        connection.request('POST',path,headers={'authorization':token})
+        connection.request(method,path,headers={'authorization':token})
         reply = connection.getresponse()
         result = json.loads(reply.read())
         return dict(status=reply.status,body=result,seconds=time.monotonic()-began)
@@ -66,6 +66,16 @@ def experiment(helper,port,evidence):
     evidence['newOrderResponseDuringOutage'] = failure
     assert failure['status']==503 and failure['seconds']<10,failure
     assert failure['body'].get('success') is False and failure['body'].get('data') is None,failure
+    catalogue = attempt(port, '/voucher/catalog?shopId=1&size=20', new_token, method='GET')
+    assert catalogue['status'] == 200 and catalogue['body'].get('success') is True,catalogue
+    public_voucher = next(row for row in catalogue['body']['data'] if str(row['id'])==str(relay.SKU))
+    assert public_voucher['availability']=='UNKNOWN' and public_voucher.get('stock') is None,public_voucher
+    private_orders = attempt(port, '/voucher-order/mine', original_token, method='GET')
+    assert private_orders['status']==503 and private_orders['body'].get('data') is None,private_orders
+    limited_read = attempt(port, '/knowledge/search?query=rules', '', method='GET')
+    assert limited_read['status']==503 and limited_read['body'].get('success') is False,limited_read
+    evidence.update(publicVoucherDuringOutage=public_voucher,
+        existingOrderReadDuringOutage=private_orders,rateLimitedReadDuringOutage=limited_read)
     during = recovery.persisted(helper,relay.SKU)
     assert during==dict(reservations=1,orders=1,fulfillments=1,
         fulfillmentInbox=1,databaseRemaining=1),during

@@ -3,6 +3,7 @@ package com.citymate.messaging;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.doThrow;
@@ -14,18 +15,23 @@ import com.citymate.service.impl.BusinessOutboxServiceImpl;
 import com.citymate.service.impl.OutboxRelayServiceImpl;
 import com.citymate.service.impl.SeckillServiceImpl;
 import com.citymate.service.impl.VoucherOrderServiceImpl;
+import com.citymate.utils.RedisConstants;
 import com.citymate.utils.UserHolder;
+import com.fasterxml.jackson.databind.JsonNode;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.stream.Consumer;
@@ -36,12 +42,17 @@ import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "citymate.reliability.scheduling-enabled=false",
       "hmdp.mq.enabled=true",
@@ -51,6 +62,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class RocketMqIntegrationTest {
   @Autowired JdbcTemplate jdbc;
+  @Autowired TestRestTemplate http;
   @Autowired BusinessOutboxMapper businessOutboxMapper;
   @Autowired TransactionTemplate transactions;
   @Autowired BusinessOutboxServiceImpl outbox;
@@ -62,6 +74,7 @@ class RocketMqIntegrationTest {
   @Autowired MeterRegistry metrics;
   private static final long SKU = 916001;
   private static final long USER = 916002;
+  private String loginKey;
 
   @BeforeEach
   void isolate() {
@@ -81,6 +94,9 @@ class RocketMqIntegrationTest {
   @AfterEach
   void clear() {
     UserHolder.removeUser();
+    if (loginKey != null) {
+      redis.delete(loginKey);
+    }
   }
 
   private static void await(BooleanSupplier condition) throws InterruptedException {
@@ -317,7 +333,7 @@ class RocketMqIntegrationTest {
     jdbc.update(
         "INSERT INTO "
             + "tb_voucher(id,shop_id,title,rules,pay_value,actual_value,type,status) "
-            + "VALUES(?,1,'mq-seckill','rules',0,100,1,1)",
+            + "VALUES(?,1,'mq-seckill','rules',100,200,1,1)",
         sku);
     jdbc.update(
         "INSERT INTO tb_seckill_voucher(voucher_id,stock,begin_time,end_time) "
@@ -331,7 +347,23 @@ class RocketMqIntegrationTest {
             "seckill:requests:" + sku,
             "seckill:activity:" + sku));
     assertTrue(coordinator.publishActivity(sku).getSuccess());
-    long order = ((Number) orders.seckillVoucher(sku).getData()).longValue();
+    String token = UUID.randomUUID().toString();
+    loginKey = RedisConstants.LOGIN_USER_KEY + token;
+    redis.opsForHash().put(loginKey, "id", Long.toString(USER));
+    redis.expire(loginKey, 5, TimeUnit.MINUTES);
+    HttpHeaders headers = new HttpHeaders();
+    headers.set("authorization", token);
+    HttpEntity<Void> auth = new HttpEntity<>(headers);
+    String scope = "?shopId=1&voucherId=" + sku;
+    JsonNode ticket = data(http.postForEntity("/assistant/claim-ticket" + scope, auth,
+        JsonNode.class));
+    assertEquals("AVAILABLE", ticket.path("availability").asText());
+    long order = Long.parseLong(ticket.path("claimId").asText());
+    assertEquals(Long.toString(order), data(http.postForEntity(
+        "/voucher-order/seckill/" + sku + "?claimId=" + order, auth, JsonNode.class)).asText());
+    String progress = "/voucher-order/requests/" + order + "?claim=true";
+    assertEquals("PROCESSING", data(http.exchange(progress, HttpMethod.GET, auth, JsonNode.class))
+        .path("state").asText());
     List<MapRecord<String, Object, Object>> records =
         redis
             .opsForStream()
@@ -401,15 +433,36 @@ class RocketMqIntegrationTest {
     relay.relayOutboxBatch();
     await(() -> "SUCCESS".equals(coordinator.queryReservationState(order)));
     await(() -> "DONE".equals(businessOutboxMapper.selectEventById(event).getState()));
+    Counter duplicates =
+        metrics.counter("hmdp.mq.consumptions", "group", "fulfillment", "result", "duplicate");
+    double duplicateBaseline = duplicates.count();
     transport.publish(BusinessEvent.from(businessOutboxMapper.selectEventById(event)));
-    assertEquals(
-        1L,
-        jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order WHERE id=?", Long.class, order));
+    await(() -> duplicates.count() > duplicateBaseline);
+    JsonNode finalProgress = data(http.exchange(progress, HttpMethod.GET, auth, JsonNode.class));
+    assertEquals("SUCCESS", finalProgress.path("state").asText());
+    assertEquals(Long.toString(order), finalProgress.path("order_id").asText());
+    assertEquals(1, jdbc.queryForObject(
+        "SELECT status FROM tb_voucher_order WHERE id=? AND user_id=? AND voucher_id=?",
+        Integer.class, order, USER, sku));
+    assertEquals(1, jdbc.queryForObject(
+        "SELECT COUNT(*) FROM tb_voucher_order WHERE user_id=? AND voucher_id=?",
+        Integer.class, USER, sku));
+    assertEquals(1, jdbc.queryForObject(
+        "SELECT COUNT(*) FROM tb_message_inbox WHERE event_id=? AND consumer_group='fulfillment'",
+        Integer.class, event));
     assertEquals(
         0,
         jdbc.queryForObject(
             "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?", Integer.class, sku));
     assertEquals("0", redis.opsForValue().get("seckill:stock:" + sku));
+  }
+
+  private JsonNode data(ResponseEntity<JsonNode> response) {
+    assertEquals(200, response.getStatusCodeValue());
+    JsonNode body = response.getBody();
+    assertNotNull(body);
+    assertTrue(body.path("success").asBoolean(), body.toString());
+    return body.path("data");
   }
 
   private boolean isPending(RecordId id) {

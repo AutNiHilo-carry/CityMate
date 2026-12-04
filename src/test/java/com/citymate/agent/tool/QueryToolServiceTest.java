@@ -21,6 +21,7 @@ import com.citymate.dto.ShopSearchDTO;
 import com.citymate.dto.UserDTO;
 import com.citymate.entity.Shop;
 import com.citymate.entity.Voucher;
+import com.citymate.reliability.VoucherAvailability;
 import com.citymate.service.ISeckillService;
 import com.citymate.service.IShopService;
 import com.citymate.service.IVoucherOrderService;
@@ -47,13 +48,15 @@ class QueryToolServiceTest {
   private final IVoucherOrderService orders = mock(IVoucherOrderService.class);
   private final ISeckillService claims = mock(ISeckillService.class);
   private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
+  private final VoucherAvailability availability = new VoucherAvailability(redis);
   private final QueryToolServiceImpl tools =
-      new QueryToolServiceImpl(shops, vouchers, orders, claims, redis);
+      new QueryToolServiceImpl(shops, vouchers, orders, claims, availability);
 
   @AfterEach
   void clear() {
     UserHolder.removeUser();
     tools.close();
+    availability.close();
   }
 
   private UserDTO login(long id) {

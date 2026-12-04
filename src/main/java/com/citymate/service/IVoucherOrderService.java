@@ -26,6 +26,8 @@ public interface IVoucherOrderService extends IService<VoucherOrder> {
 
   Result orderOrdinaryVoucher(Long voucherId, Long claimId, String expectedTerms);
 
+  boolean canRetryClaim(long claimId, long voucherId, int type, String termsFingerprint);
+
   Long resolveClaimOrderId(Long claimId, VoucherType type);
 
   Result queryMyOrder(Long orderId);

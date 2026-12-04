@@ -6,6 +6,27 @@ function claimOrderId(value) {
   return /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n ? id : "";
 }
 
+function savedClaims(owner, rows) {
+  const key = "citymate:assistant-claims:" + owner;
+  try {
+    if (rows) {
+      sessionStorage.setItem(key, JSON.stringify(rows.filter(row => row.pending || row.uncertain)
+        .slice(0, 20).map(({ orderId, shopId, voucherId, type, title, pending, uncertain, resolveClaim }) =>
+          ({ orderId, shopId, voucherId, type, title, pending, uncertain, resolveClaim }))));
+      return [];
+    }
+    const stored = JSON.parse(sessionStorage.getItem(key) || "[]");
+    if (!Array.isArray(stored)) return [];
+    return stored.slice(0, 20)
+      .filter(row => row && claimOrderId(row.orderId) && claimOrderId(row.voucherId)
+        && [0, 1].includes(row.type) && (row.pending === true || row.uncertain === true))
+      .map(row => ({ ...row, owner, checking: false, attempts: 0,
+        text: "上次领取结果待核对，请刷新状态。" }));
+  } catch {
+    return [];
+  }
+}
+
 export const assistantPage = {
   props: {
     api: { type: Function, required: true },
@@ -68,7 +89,7 @@ export const assistantPage = {
         this.claimTimers.clear();
         this.claimSession++;
         this.claimDialog = null;
-        this.claimResults = [];
+        this.claimResults = current ? savedClaims(String(current.id)) : [];
         this.clearSearchLocation();
         this.claimBusy = false;
         this.requestSequence++;
@@ -90,6 +111,7 @@ export const assistantPage = {
     this.destroyed = false;
     this.claimTimers = new Map();
     this.claimSession = 0;
+    if (this.user) this.claimResults = savedClaims(String(this.user.id));
     this.locationSequence = 0;
     this.findShops();
   },
@@ -139,6 +161,7 @@ export const assistantPage = {
       const index = this.claimResults.findIndex(row => row.voucherId === result.voucherId);
       if (index !== -1) this.claimResults.splice(index, 1);
       this.claimResults.unshift(result);
+      savedClaims(result.owner, this.claimResults);
     },
     async prepareClaim(card) {
       if (this.claimBusy || this.busy || !this.user || !this.userReady || !card.voucherId) return;
@@ -175,7 +198,7 @@ export const assistantPage = {
         && String(this.user.id) === dialog.owner;
       this.claimBusy = true;
       let claimId = "";
-      let submitting = false;
+      let attempt = null;
       try {
         const fresh = await this.api("/assistant/claim-ticket", { method: "POST", params: {
           shopId: dialog.card.shopId, voucherId: dialog.card.voucherId } });
@@ -189,30 +212,68 @@ export const assistantPage = {
         if (!current.availableAtQuery) { dialog.error = "当前不可领取，请重新查询。"; return; }
         claimId = claimOrderId(current.claimId);
         if (!claimId) throw new Error("暂时无法取得领取编号，请重新确认。");
-        submitting = true;
+        attempt = { orderId: claimId, shopId: current.shopId, voucherId: current.voucherId,
+          type: current.type, title: current.title, owner: dialog.owner, pending: false,
+          uncertain: true, checking: false, resolveClaim: true, attempts: 0,
+          text: "正在提交，结果待核对。" };
+        this.recordClaim(attempt);
         const result = await this.api("/voucher-order/" + (current.type === 1 ? "seckill/" : "ordinary/")
           + encodeURIComponent(current.voucherId), { method: "POST", params: { claimId } });
         if (!active()) return;
         const id = claimOrderId(result.data);
         if (!id) throw new Error("请求已提交，请用领取编号核对。");
         this.claimDialog = null;
-        const claim = { orderId: id, voucherId: current.voucherId, type: current.type, title: current.title,
-          owner: dialog.owner, pending: true, uncertain: false, checking: false,
-          text: "已收到你的领取请求，正在确认结果；不代表已付款。", attempts: 0 };
-        this.recordClaim(claim);
-        await this.refreshClaim(claim);
+        Object.assign(attempt, { orderId: id, pending: true, uncertain: false, resolveClaim: false,
+          text: "已收到你的领取请求，正在确认结果；不代表已付款。" });
+        savedClaims(dialog.owner, this.claimResults);
+        await this.refreshClaim(attempt);
       } catch (error) {
         if (!active()) return;
-        if (submitting && (!error.status || error.status === 409 || error.status >= 500)) {
+        if (attempt && (!error.status || error.status === 409 || error.status >= 500)) {
           this.claimDialog = null;
-          this.recordClaim({ orderId: claimId, voucherId: dialog.card.voucherId, type: dialog.preview.type,
-            title: dialog.preview.title, owner: dialog.owner, pending: false, checking: false, uncertain: true,
-            resolveClaim: true,
-            attempts: 0, text: "提交结果未确认。请刷新这笔领取的状态，不要重复提交。" });
+          attempt.text = "提交结果未确认，请先核对这笔领取。";
         } else {
+          if (attempt) {
+            this.claimResults.splice(this.claimResults.indexOf(attempt), 1);
+            savedClaims(dialog.owner, this.claimResults);
+          }
           dialog.error = error.status === 412 ? "券价或规则已变化，请再次核对。" : error.message;
         }
       } finally { if (active()) this.claimBusy = false; }
+    },
+    async retryClaim(result) {
+      if (this.claimBusy || result.checking || !result.uncertain || !result.resolveClaim
+        || !this.userReady || !this.user || String(this.user.id) !== result.owner
+        || !claimOrderId(result.shopId)) return;
+      const session = this.claimSession;
+      const active = () => !this.destroyed && this.claimSession === session && this.user
+        && String(this.user.id) === result.owner && this.claimResults.includes(result);
+      this.claimBusy = true;
+      try {
+        const found = await this.refreshClaim(result);
+        if (!active() || found !== false || !result.resolveClaim) return;
+        const claimId = result.orderId;
+        const eligibility = await this.api("/assistant/claim-retry", { quiet: true, params: {
+          shopId: result.shopId, voucherId: result.voucherId, claimId } });
+        if (!active() || !this.userReady) return;
+        if (eligibility.data?.retryable !== true) {
+          result.text = "原请求暂不能重试，请刷新状态或到我的订单核对。";
+          return;
+        }
+        const reply = await this.api("/voucher-order/" + (result.type === 1 ? "seckill/" : "ordinary/")
+          + encodeURIComponent(result.voucherId), { method: "POST", params: { claimId } });
+        if (!active()) return;
+        const orderId = claimOrderId(reply.data);
+        if (!orderId) throw new Error("领取结果待核对");
+        Object.assign(result, { orderId, pending: true, uncertain: false,
+          resolveClaim: false, attempts: 0 });
+        savedClaims(result.owner, this.claimResults);
+        await this.refreshClaim(result);
+      } catch {
+        if (active()) result.text = "原请求结果待核对，请刷新状态。";
+      } finally {
+        if (active()) this.claimBusy = false;
+      }
     },
     async refreshClaim(result) {
       const active = () => !this.destroyed && this.claimResults.includes(result) && this.user
@@ -250,13 +311,16 @@ export const assistantPage = {
           result.text = data ? orderState(data.status) : "暂未确认这笔领取，请稍后刷新。";
         }
         shouldPoll = result.pending;
+        return Boolean(data);
       } catch (error) {
         if (active()) {
           result.text = "状态查询暂未完成，请稍后核对。不会自动重新领取。";
           shouldPoll = result.pending && result.type === 1 && (!error.status || error.status >= 500);
+          if (error.status === 200) return false;
         }
       } finally {
         result.checking = false;
+        if (active()) savedClaims(result.owner, this.claimResults);
         if (shouldPoll && active() && ++result.attempts < 10) {
           this.claimTimers.set(result, setTimeout(() => this.refreshClaim(result), 2000));
         }
@@ -567,7 +631,7 @@ export const assistantPage = {
               <p>券价 ¥{{ (claimDialog.preview.payCents / 100).toFixed(2) }} · 面额 ¥{{ (claimDialog.preview.valueCents / 100).toFixed(2) }}</p>
               <p>{{ claimDialog.preview.rules }}</p>
               <p>优惠和库存可能变化，最终以订单显示为准。付费券会生成待支付订单，这里不会扣款。</p>
-              <p v-if="!claimDialog.preview.availableAtQuery">当前不可领取。</p>
+              <p v-if="!claimDialog.preview.availableAtQuery">{{ claimDialog.preview.availability === 'UNKNOWN' ? '暂时无法确认库存，请稍后查询。' : '当前不可领取。' }}</p>
               <p v-if="claimDialog.error" role="alert">{{ claimDialog.error }}</p>
               <button type="button" :disabled="claimBusy || !user || !userReady || !claimDialog.preview.availableAtQuery" @click="confirmClaim">{{ claimBusy ? '正在核对…' : claimDialog.preview.payCents > 0 ? '确认创建待付款订单' : '确认领取' }}</button>
               <button type="button" :disabled="claimBusy" @click="claimDialog = null">取消</button>
@@ -575,6 +639,8 @@ export const assistantPage = {
             <section v-for="claimResult in claimResults" :key="claimResult.voucherId" class="ai-claim-result" aria-live="polite">
               <strong>{{ claimResult.title }}</strong><p>{{ claimResult.text }}</p>
               <button type="button" :disabled="claimResult.checking || claimBusy" @click="refreshClaim(claimResult)">刷新状态</button>
+              <button v-if="claimResult.uncertain && claimResult.resolveClaim && claimResult.shopId"
+                type="button" :disabled="claimResult.checking || claimBusy || !userReady" @click="retryClaim(claimResult)">核对并重试原请求</button>
               <a :href="'/orders.html' + (claimResult.orderId && claimResult.type === 1 && !claimResult.resolveClaim ? '?request=' + encodeURIComponent(claimResult.orderId) : '')">查看我的订单</a>
             </section>
             <div v-if="!userReady" class="ai-login-notice" role="status">正在确认登录状态…</div>

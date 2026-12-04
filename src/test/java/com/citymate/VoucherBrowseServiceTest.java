@@ -14,16 +14,25 @@ import static org.mockito.Mockito.when;
 import com.citymate.dto.Result;
 import com.citymate.dto.VoucherOffer;
 import com.citymate.mapper.VoucherBrowseMapper;
+import com.citymate.reliability.VoucherAvailability;
 import com.citymate.service.impl.VoucherBrowseService;
-import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 class VoucherBrowseServiceTest {
   private final VoucherBrowseMapper mapper = mock(VoucherBrowseMapper.class);
-  private final VoucherBrowseService service = new VoucherBrowseService(mapper);
+  private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
+  private final VoucherAvailability availability = new VoucherAvailability(redis);
+  private final VoucherBrowseService service = new VoucherBrowseService(mapper, availability);
+
+  @AfterEach
+  void close() {
+    availability.close();
+  }
 
   @Test
   void rejectsUnboundedOrInvalidQueriesBeforeDatabase() {
@@ -50,11 +59,12 @@ class VoucherBrowseServiceTest {
     VoucherOffer ordinary = new VoucherOffer();
     ordinary.setType(0);
     VoucherOffer expired = new VoucherOffer();
-    expired.setType(1).setStock(10).setBeginTime(LocalDateTime.now().minusDays(2))
-        .setEndTime(LocalDateTime.now().minusDays(1));
+    expired.setId(1L).setType(1).setStock(10);
     VoucherOffer empty = new VoucherOffer();
-    empty.setType(1).setStock(0).setBeginTime(LocalDateTime.now().minusHours(1))
-        .setEndTime(LocalDateTime.now().plusHours(1));
+    empty.setId(2L).setType(1).setStock(10);
+    when(redis.execute(any(), eq(Arrays.asList(
+        "seckill:stock:1", "seckill:activity:1", "seckill:stock:2", "seckill:activity:2"))))
+        .thenReturn(Arrays.asList(Collections.singletonList(-1L), Arrays.asList(0L, 1000L, 2000L)));
     when(mapper.count(any(), any(), any())).thenReturn(3L);
     when(mapper.search(any(), any(), any(), anyInt(), anyInt()))
         .thenReturn(Arrays.asList(ordinary, expired, empty));
@@ -62,6 +72,8 @@ class VoucherBrowseServiceTest {
     assertTrue(ordinary.getOrderable());
     assertFalse(expired.getOrderable());
     assertFalse(empty.getOrderable());
+    assertEquals("INACTIVE", expired.getAvailability());
+    assertEquals("SOLD_OUT", empty.getAvailability());
   }
 
   @Test

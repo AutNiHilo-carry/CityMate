@@ -74,18 +74,8 @@ public class AccessGuard implements HandlerInterceptor {
         && !limits.allow("knowledge-ip:" + req.getRemoteAddr(), 60, 60000)) {
       return reject(res, 429, "知识查询较多，请稍后重试");
     }
-    boolean publicRead =
-        read
-            && (path.startsWith("/shop/")
-                || path.startsWith("/shop-type/")
-                || path.startsWith("/voucher/")
-                || path.startsWith("/knowledge/")
-                || path.equals("/blog/hot")
-                || path.equals("/blog/of/shop")
-                || path.equals("/blog/search")
-                || path.equals("/actuator/health"));
     boolean login = path.equals("/user/code") || path.equals("/user/login");
-    if (!publicRead && !experiencePublic && !login && UserHolder.getUser() == null) {
+    if (!isPublicRead(req) && !experiencePublic && !login && UserHolder.getUser() == null) {
       return reject(res, 401, "请先登录");
     }
     if ("POST".equals(method) && path.equals("/knowledge/answer")) {
@@ -120,6 +110,22 @@ public class AccessGuard implements HandlerInterceptor {
       return reject(res, 429, "查询过于频繁");
     }
     return true;
+  }
+
+  public static boolean isPublicRead(HttpServletRequest request) {
+    String method = request.getMethod();
+    String path = PATHS.getPathWithinApplication(request);
+    boolean read = "GET".equals(method) || "HEAD".equals(method);
+    return
+        read
+            && (path.startsWith("/shop/")
+                || path.startsWith("/shop-type/")
+                || path.startsWith("/voucher/")
+                || path.startsWith("/knowledge/")
+                || path.equals("/blog/hot")
+                || path.equals("/blog/of/shop")
+                || path.equals("/blog/search")
+                || path.equals("/actuator/health"));
   }
 
   private boolean reject(HttpServletResponse res, int status, String text) throws Exception {

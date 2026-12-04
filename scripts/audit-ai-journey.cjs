@@ -17,7 +17,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
  const vouchers=[{shopId:'1',voucherId:'101',title:'午市代金券',payCents:4500},{shopId:'1',voucherId:'102',title:'价格待核对的券'}];
  const observations=(includeShops=true)=>[...(includeShops?[{tool:'searchShops',result:{status:'OK',data:{items:shops}}}]:[]),{tool:'listShopVouchers',result:{status:'OK',data:{items:vouchers}}}];
  const answer=(all=true)=>({status:'ANSWERED',answered:true,answer:'运河茶餐厅人均约50元。查到一张45元的午市代金券，使用前请确认规则。',observations:observations(all),sources:[{sourceKey:'platform-faq',version:4,title:'优惠券使用说明'}],steps:[{tool:'searchShops',status:'OK'},{tool:'listShopVouchers',status:'OK'}]});
- let browser,releaseSlow;const checks=[],errors=[],queries=[],writes=[];let failNext=false;const claimReads=[],claimSubmissions=[];
+ let browser,releaseSlow;const checks=[],errors=[],queries=[],writes=[];let failNext=false;const claimReads=[],claimSubmissions=[],claimSequence=[];
  try{
   browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
   const context=await browser.newContext();await context.addInitScript(()=>sessionStorage.setItem('token','ai-journey-fixture'));
@@ -33,11 +33,22 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
    }
    if(p==='/api/voucher-order/ordinary/101'&&req.method()==='POST'){
     assert.equal(new URL(req.url()).searchParams.get('claimId'),'9223372036854775807');
-    claimSubmissions.push(p);return r.fulfill({status:503,json:{success:false}});
+    claimSubmissions.push(p);claimSequence.push('submit');
+    return claimSubmissions.length===1
+      ?r.fulfill({status:503,json:{success:false}})
+      :reply(r,'9223372036854775807');
    }
    if(req.method()!=='GET'&&p!=='/api/assistant/claim-ticket'){writes.push(p);return r.abort();}
    if(p==='/api/voucher-order/9223372036854775807'){
-    claimReads.push(p);return reply(r,{id:'9223372036854775807',status:2});
+    claimReads.push(p);
+    claimSequence.push(new URL(req.url()).searchParams.has('claim')?'resolve':'order');
+    return claimSubmissions.length===1
+      ?r.fulfill({json:{success:false,errorMsg:'Missing order'}})
+      :reply(r,{id:'9223372036854775807',status:1});
+   }
+   if(p==='/api/assistant/claim-retry'){
+    assert.equal(new URL(req.url()).searchParams.get('claimId'),'9223372036854775807');
+    claimSequence.push('eligibility');return reply(r,{retryable:true});
    }
    if(p==='/api/user/me')return reply(r,{id:'1',nickName:'测试用户'});
    if(p==='/api/shop/catalog')return reply(r,shops.map(s=>({id:s.shopId,name:s.name})));
@@ -157,11 +168,18 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
   await claim.getByText(/提交结果未确认/).waitFor();
   await secondCoupon.getByRole('button',{name:'查看并确认领取',exact:true}).click();
   await page.getByRole('heading',{name:'确认领取：价格待核对的券',exact:true}).waitFor();
-  await claim.getByRole('button',{name:'刷新状态',exact:true}).click();
-  await claim.getByText(/订单已领取/).waitFor();
-  assert.deepEqual(claimSubmissions,['/api/voucher-order/ordinary/101']);
-  assert.deepEqual(claimReads,['/api/voucher-order/9223372036854775807']);
-  checks.push('another coupon can be previewed while the first uncertain claim remains recoverable without another write');
+  await page.reload({waitUntil:'networkidle'});
+  await claim.getByText(/上次领取结果待核对/).waitFor();
+  assert.deepEqual(claimSequence,['submit']);
+  await claim.getByRole('button',{name:/核对并重试原请求/}).click();
+  await claim.getByText(/待支付/).waitFor();
+  assert.deepEqual(claimSubmissions,Array(2).fill('/api/voucher-order/ordinary/101'));
+  assert.deepEqual(claimReads,Array(2).fill('/api/voucher-order/9223372036854775807'));
+  assert.deepEqual(claimSequence,['submit','resolve','eligibility','submit','order']);
+  await page.reload({waitUntil:'networkidle'});
+  assert.equal(await claim.count(),0);
+  assert.equal(claimSubmissions.length,2);
+  checks.push('a reload restores only the unresolved claim; retry checks its receipt and eligibility before reusing the original ID');
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({checkedAt:new Date().toISOString(),checks,pageErrors:errors,readOnlyModelRequests:queries.length,blockedBusinessWrites:writes,realModelCalls:0,realBusinessWrites:0,apiFixtures:true,failures:0},null,2));
   console.log(JSON.stringify({checks:checks.length,failures:0,realModelCalls:0,realBusinessWrites:0}));

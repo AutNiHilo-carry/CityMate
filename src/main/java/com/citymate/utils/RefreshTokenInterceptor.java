@@ -8,12 +8,13 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.citymate.dto.Result;
 import com.citymate.dto.UserDTO;
+import com.citymate.reliability.AccessGuard;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
-import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -47,7 +48,11 @@ public class RefreshTokenInterceptor implements HandlerInterceptor {
         UserHolder.saveUser(user);
       }
       return true;
-    } catch (RedisConnectionFailureException | QueryTimeoutException unavailable) {
+    } catch (DataAccessResourceFailureException | QueryTimeoutException unavailable) {
+      if (AccessGuard.isPublicRead(request)) {
+        // Only already-public routes can proceed without a verified session.
+        return true;
+      }
       response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
       response.setContentType("application/json;charset=UTF-8");
       response.getWriter().write(JSONUtil.toJsonStr(Result.fail("会话服务暂时不可用，请稍后重试")));

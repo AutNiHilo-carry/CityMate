@@ -5,7 +5,7 @@ import static com.citymate.utils.RedisConstants.LOGIN_USER_TTL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import com.citymate.dto.UserDTO;
@@ -50,15 +50,13 @@ class RefreshTokenInterceptorTest {
   }
 
   @Test
-  void failedRenewalLeavesThreadWithoutIdentity() {
+  void failedRenewalLeavesThreadWithoutIdentity() throws Exception {
     MockHttpServletRequest request = sessionRequest();
     when(redis.expire(KEY, LOGIN_USER_TTL, TimeUnit.MINUTES))
         .thenThrow(new DataAccessResourceFailureException("Redis unavailable"));
 
-    assertThrows(
-        DataAccessResourceFailureException.class,
-        () -> interceptor.preHandle(request, response, handler));
-
+    assertFalse(interceptor.preHandle(request, response, handler));
+    assertEquals(503, response.getStatus());
     assertNull(UserHolder.getUser());
   }
 
@@ -78,6 +76,17 @@ class RefreshTokenInterceptorTest {
         .thenThrow(new RedisConnectionFailureException("Redis unavailable"));
     assertFalse(interceptor.preHandle(request, response, handler));
     assertEquals(503, response.getStatus());
+    assertNull(UserHolder.getUser());
+  }
+
+  @Test
+  void publicCatalogContinuesAnonymouslyWhenRedisIsUnavailable() throws Exception {
+    MockHttpServletRequest request = sessionRequest();
+    request.setMethod("GET");
+    request.setRequestURI("/voucher/catalog");
+    when(redis.opsForHash().entries(KEY)).thenThrow(new QueryTimeoutException("Redis timeout"));
+    assertTrue(interceptor.preHandle(request, response, handler));
+    assertEquals(200, response.getStatus());
     assertNull(UserHolder.getUser());
   }
 

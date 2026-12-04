@@ -648,7 +648,13 @@ class ReliabilityIntegrationTest {
       jdbc.execute("DROP TRIGGER IF EXISTS reject_claim_order_event");
     }
 
+    assertTrue(orders.canRetryClaim(ticket, SKU, 0, terms));
+    assertFalse(orders.canRetryClaim(ticket, OTHER, 0, terms));
+    user(24002);
+    assertFalse(orders.canRetryClaim(ticket, SKU, 0, terms));
+    user(24001);
     assertEquals(ticket, orders.orderOrdinaryVoucher(SKU, ticket, terms).getData());
+    assertFalse(orders.canRetryClaim(ticket, SKU, 0, terms));
     assertEquals(ticket, jdbc.queryForObject(
         "SELECT order_id FROM tb_ordinary_claim_receipt WHERE claim_id=?", Long.class, ticket));
     assertTrue(orders.cancelUnpaidOrdinaryOrder(ticket).getSuccess());

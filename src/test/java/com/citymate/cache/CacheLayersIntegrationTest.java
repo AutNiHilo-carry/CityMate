@@ -14,6 +14,7 @@ import com.citymate.service.IVoucherService;
 import com.citymate.utils.CacheClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -319,16 +320,25 @@ class CacheLayersIntegrationTest {
         id);
     serviceCache.invalidate("cache:voucher-list:1");
     serviceCache.invalidate("cache:voucher-meta:" + id);
-    assertTrue(find(vouchers.queryVoucherOfShop(1L), id).getOrderable());
-    jdbc.update("UPDATE tb_seckill_voucher SET stock=0 WHERE voucher_id=?", id);
-    Voucher response = find(vouchers.queryVoucherOfShop(1L), id);
-    assertFalse(response.getOrderable());
-    assertEquals(0, response.getStock());
-    jdbc.update(
-        "UPDATE tb_seckill_voucher SET "
-            + "stock=5,begin_time=TIMESTAMPADD(DAY,1,NOW()) WHERE voucher_id=?",
-        id);
-    assertFalse(find(vouchers.queryVoucherOfShop(1L), id).getOrderable());
+    String stock = "seckill:stock:" + id;
+    String activity = "seckill:activity:" + id;
+    long now = System.currentTimeMillis();
+    redis.opsForValue().set(stock, "1");
+    redis.opsForHash().put(activity, "state", "ACTIVE");
+    redis.opsForHash().put(activity, "begin", Long.toString(now - 60000));
+    redis.opsForHash().put(activity, "end", Long.toString(now + 60000));
+    try {
+      assertTrue(find(vouchers.queryVoucherOfShop(1L), id).getOrderable());
+      redis.opsForValue().set(stock, "0");
+      Voucher response = find(vouchers.queryVoucherOfShop(1L), id);
+      assertFalse(response.getOrderable());
+      assertEquals(0, response.getStock());
+      redis.opsForValue().set(stock, "5");
+      redis.opsForHash().put(activity, "begin", Long.toString(now + 30000));
+      assertFalse(find(vouchers.queryVoucherOfShop(1L), id).getOrderable());
+    } finally {
+      redis.delete(Arrays.asList(stock, activity));
+    }
   }
 
   @SuppressWarnings("unchecked")

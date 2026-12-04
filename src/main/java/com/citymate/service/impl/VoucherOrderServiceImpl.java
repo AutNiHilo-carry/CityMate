@@ -156,6 +156,17 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     return Long.toString(orderId);
   }
 
+  @Override
+  public boolean canRetryClaim(long claimId, long voucherId, int type, String termsFingerprint) {
+    Long userId = UserHolder.getUser().getId();
+    if (VoucherType.ORDINARY.matches(type)
+        && baseMapper.selectOrdinaryClaimOrder(claimId, userId) != null) {
+      return false;
+    }
+    String ticket = stringRedisTemplate.opsForValue().get("assistant:claim:" + claimId);
+    return (claimTicketOwner(voucherId, type) + termsFingerprint).equals(ticket);
+  }
+
   private String claimResultKey(long claimId, VoucherType type) {
     long userId = UserHolder.getUser().getId();
     return "assistant:claim-result:" + userId + ":" + type.getCode() + ":" + claimId;

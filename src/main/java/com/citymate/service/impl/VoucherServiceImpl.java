@@ -7,6 +7,7 @@ import com.citymate.entity.SeckillVoucher;
 import com.citymate.entity.Voucher;
 import com.citymate.mapper.SeckillVoucherMapper;
 import com.citymate.mapper.VoucherMapper;
+import com.citymate.reliability.VoucherAvailability;
 import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IBusinessOutboxService;
 import com.citymate.service.ISeckillVoucherService;
@@ -55,6 +56,9 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
   @Resource
   private CacheClient cache;
 
+  @Resource
+  private VoucherAvailability availability;
+
   @Override
   public Result queryVoucherOfShop(Long shopId) {
     VoucherCatalog catalog =
@@ -73,19 +77,7 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
     if (catalog == null || catalog.getIds() == null || catalog.getIds().isEmpty()) {
       return Result.ok(vouchers);
     }
-    // Trading stock and time windows are always read live, in one batch rather than N queries.
-    Map<Long, SeckillVoucher> activities = new HashMap<>();
-    for (SeckillVoucher activity : seckillVoucherService.listByIds(catalog.getIds())) {
-      activities.put(activity.getVoucherId(), activity);
-    }
-    Map<Long, Voucher> frozenTerms = new HashMap<>();
-    if (!activities.isEmpty()) {
-      for (Voucher terms :
-          seckillVoucherMapper.selectFrozenTermsByIds(new ArrayList<>(activities.keySet()))) {
-        frozenTerms.put(terms.getId(), terms);
-      }
-    }
-    LocalDateTime now = LocalDateTime.now();
+    Map<Long, Voucher> frozenTerms = frozenTerms(catalog.getIds());
     for (Long id : catalog.getIds()) {
       Voucher voucher =
           cache.queryWithMutex(
@@ -99,41 +91,36 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
       if (Objects.equals(voucher.getType(), 1) && terms != null) {
         VoucherTerms.applyFrozen(voucher, terms);
       }
-      SeckillVoucher activity = activities.get(id);
-      if (activity != null) {
-        voucher.setStock(activity.getStock());
-        voucher.setBeginTime(activity.getBeginTime());
-        voucher.setEndTime(activity.getEndTime());
-      }
-      boolean active =
-          Objects.equals(voucher.getType(), 0)
-              || (Objects.equals(voucher.getType(), 1)
-                  && voucher.getStock() != null
-                  && voucher.getStock() > 0
-                  && voucher.getBeginTime() != null
-                  && voucher.getEndTime() != null
-                  && !now.isBefore(voucher.getBeginTime())
-                  && !now.isAfter(voucher.getEndTime()));
-      voucher.setOrderable(active);
       vouchers.add(voucher);
     }
-    // 返回结果
+    availability.apply(vouchers, 500);
     return Result.ok(vouchers);
   }
 
   @Override
   public List<Voucher> listCurrentShopVouchers(long shopId, int limit) {
     List<Voucher> rows = baseMapper.selectActiveShopVouchers(shopId, limit);
-    Map<Long, Voucher> seckill = rows.stream()
+    List<Long> seckillIds = rows.stream()
         .filter(voucher -> Integer.valueOf(1).equals(voucher.getType()))
-        .collect(Collectors.toMap(Voucher::getId, voucher -> voucher));
-    if (!seckill.isEmpty()) {
-      for (Voucher frozen : seckillVoucherMapper.selectFrozenTermsByIds(
-          new ArrayList<>(seckill.keySet()))) {
-        VoucherTerms.applyFrozen(seckill.get(frozen.getId()), frozen);
+        .map(Voucher::getId).collect(Collectors.toList());
+    Map<Long, Voucher> frozen = frozenTerms(seckillIds);
+    for (Voucher row : rows) {
+      Voucher terms = frozen.get(row.getId());
+      if (terms != null) {
+        VoucherTerms.applyFrozen(row, terms);
       }
     }
     return rows;
+  }
+
+  private Map<Long, Voucher> frozenTerms(List<Long> ids) {
+    Map<Long, Voucher> terms = new HashMap<>();
+    if (!ids.isEmpty()) {
+      for (Voucher frozen : seckillVoucherMapper.selectFrozenTermsByIds(ids)) {
+        terms.put(frozen.getId(), frozen);
+      }
+    }
+    return terms;
   }
 
   @Override

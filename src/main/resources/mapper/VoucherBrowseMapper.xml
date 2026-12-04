@@ -25,11 +25,9 @@
     </sql>
     <select id="search" resultType="com.citymate.dto.VoucherOffer">
         SELECT v.id, v.shop_id, v.sub_title, <include refid="effectiveTerms"/>,
-               v.type, v.status, s.name AS shop_name,
-               sv.stock, sv.begin_time, sv.end_time
+               v.type, v.status, s.name AS shop_name
         FROM tb_voucher v
         INNER JOIN tb_shop s ON s.id = v.shop_id
-        LEFT JOIN tb_seckill_voucher sv ON sv.voucher_id = v.id
         LEFT JOIN tb_seckill_activity a ON a.voucher_id = v.id
         WHERE v.status = 1
         <if test="typeId != null">AND s.type_id = #{typeId}</if>
@@ -54,10 +52,9 @@
     </select>
     <select id="find" resultType="com.citymate.dto.VoucherOffer">
         SELECT v.id, v.shop_id, <include refid="effectiveTerms"/>,
-               v.type, v.status, sv.stock, sv.begin_time, sv.end_time
+               v.type, v.status
         FROM tb_voucher v
         INNER JOIN tb_shop s ON s.id = v.shop_id
-        LEFT JOIN tb_seckill_voucher sv ON sv.voucher_id = v.id
         LEFT JOIN tb_seckill_activity a ON a.voucher_id = v.id
         WHERE v.id = #{voucherId} AND v.shop_id = #{shopId} AND v.status = 1
     </select>

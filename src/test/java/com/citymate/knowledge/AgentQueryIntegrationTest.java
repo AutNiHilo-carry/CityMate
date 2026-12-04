@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.citymate.dto.KnowledgePublishRequest;
 import com.citymate.service.IKnowledgeService;
+import com.citymate.service.ISeckillService;
 import com.citymate.utils.RedisConstants;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -23,6 +24,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -32,12 +34,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.data.domain.Range;
+import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -52,6 +57,7 @@ class AgentQueryIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StringRedisTemplate redis;
   @Autowired private IKnowledgeService knowledge;
+  @Autowired private ISeckillService seckill;
   @Autowired private com.citymate.utils.CacheClient cache;
   @MockBean private DeepSeekClient model;
   private final ObjectMapper json = new ObjectMapper();
@@ -144,6 +150,133 @@ class AgentQueryIntegrationTest {
   }
 
   @Test
+  void bothPreviewsUseAdmissionStateForAnExactVoucherBeyondTheCatalogueWindow() throws Exception {
+    long voucherId = 992120L;
+    for (long id = 992100L; id <= voucherId; id++) {
+      jdbc.update(
+          "INSERT INTO tb_voucher(id,shop_id,title,rules,pay_value,actual_value,type,status) "
+              + "VALUES(?,1,'preview fixture','demo',500,1000,?,1)", id, id == voucherId ? 1 : 0);
+    }
+    jdbc.update(
+        "INSERT INTO tb_seckill_activity(voucher_id,total_stock,shop_id_snapshot,"
+            + "pay_value_snapshot,actual_value_snapshot,title_snapshot,rules_snapshot) "
+            + "VALUES(?,2,1,500,1000,'preview fixture','demo')", voucherId);
+    jdbc.update(
+        "INSERT INTO tb_seckill_voucher(voucher_id,stock,begin_time,end_time) "
+            + "VALUES(?,2,NOW() - INTERVAL 1 MINUTE,NOW() + INTERVAL 1 MINUTE)", voucherId);
+    String stock = "seckill:stock:" + voucherId;
+    String activity = "seckill:activity:" + voucherId;
+    long now = System.currentTimeMillis();
+    HttpHeaders headers = new HttpHeaders();
+    headers.set("authorization", token);
+    String params = "?shopId=1&voucherId=" + voucherId;
+    String claimId = null;
+    try {
+      redis.opsForHash().put(activity, "state", "ACTIVE");
+      redis.opsForHash().put(activity, "begin", Long.toString(now - 60000));
+      redis.opsForHash().put(activity, "end", Long.toString(now + 60000));
+      redis.opsForValue().set(stock, "2");
+      assertPreviewAvailability(params, headers, "AVAILABLE", 2);
+      JsonNode catalog = json.readTree(http.getForEntity(
+          "/voucher/catalog?shopId=1&size=20", String.class).getBody()).path("data");
+      assertEquals(voucherId, catalog.get(0).path("id").asLong());
+      assertEquals("AVAILABLE", catalog.get(0).path("availability").asText());
+      assertEquals(2, catalog.get(0).path("stock").asInt());
+      JsonNode ticket = json.readTree(http.postForEntity("/assistant/claim-ticket" + params,
+          new HttpEntity<>(headers), String.class).getBody());
+      assertTrue(ticket.path("success").asBoolean());
+      claimId = ticket.path("data").path("claimId").asText();
+      assertFalse(claimId.isEmpty());
+      String eligibility = "/assistant/claim-retry" + params + "&claimId=" + claimId;
+      assertTrue(retryable(eligibility, headers));
+      String submit = "/voucher-order/seckill/" + voucherId + "?claimId=" + claimId;
+      long before = redis.opsForStream().size("stream.orders");
+      JsonNode accepted = json.readTree(http.postForEntity(
+          submit, new HttpEntity<>(headers), String.class).getBody());
+      assertEquals(claimId, accepted.path("data").asText());
+      assertEquals(409, http.postForEntity(submit, new HttpEntity<>(headers), String.class)
+          .getStatusCodeValue());
+      assertEquals(1, Integer.parseInt(redis.opsForValue().get(stock)));
+      assertEquals(before + 1, redis.opsForStream().size("stream.orders"));
+      assertFalse(retryable(eligibility, headers));
+      String requestPath = "/voucher-order/requests/" + claimId + "?claim=true";
+      assertEquals("PROCESSING", claimStatus(requestPath, headers, claimId));
+      String streamId = (String) redis.opsForHash().get("seckill:request:" + claimId, "streamIds");
+      assertNotNull(streamId);
+      List<MapRecord<String, Object, Object>> records =
+          redis.opsForStream().range("stream.orders", Range.closed(streamId, streamId));
+      assertNotNull(records);
+      assertEquals(1, records.size());
+      ReflectionTestUtils.invokeMethod(seckill, "handleOrderStreamMessage", records.get(0));
+      ReflectionTestUtils.invokeMethod(seckill, "handleOrderStreamMessage", records.get(0));
+      assertEquals("SUCCESS", claimStatus(requestPath, headers, claimId));
+      assertEquals(1, jdbc.queryForObject(
+          "SELECT COUNT(*) FROM tb_voucher_order WHERE id=? AND user_id=1010 AND voucher_id=?",
+          Integer.class, claimId, voucherId));
+      assertEquals(1, jdbc.queryForObject(
+          "SELECT status FROM tb_voucher_order WHERE id=?", Integer.class, claimId));
+      assertEquals(1, jdbc.queryForObject(
+          "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?", Integer.class, voucherId));
+      assertPreviewAvailability(params, headers, "AVAILABLE", 1);
+      redis.opsForValue().set(stock, "0");
+      assertPreviewAvailability(params, headers, "SOLD_OUT", 0);
+      redis.opsForHash().put(activity, "state", "PAUSED");
+      assertPreviewAvailability(params, headers, "INACTIVE", null);
+      redis.delete(activity);
+      assertPreviewAvailability(params, headers, "UNKNOWN", null);
+    } finally {
+      if (claimId != null && !claimId.isEmpty()) {
+        String request = "seckill:request:" + claimId;
+        Object streamId = redis.opsForHash().get(request, "streamIds");
+        if (streamId != null) {
+          redis.opsForStream().delete("stream.orders", streamId.toString());
+        }
+        redis.delete(Arrays.asList(request, "assistant:claim:" + claimId));
+      }
+      redis.delete(Arrays.asList(stock, activity, "seckill:order:" + voucherId,
+          "seckill:requests:" + voucherId));
+      jdbc.update("DELETE FROM tb_voucher_order WHERE voucher_id=?", voucherId);
+      jdbc.update("DELETE FROM tb_seckill_reservation WHERE voucher_id=?", voucherId);
+      jdbc.update("DELETE FROM tb_seckill_activity WHERE voucher_id=?", voucherId);
+      jdbc.update("DELETE FROM tb_seckill_voucher WHERE voucher_id=?", voucherId);
+      jdbc.update("DELETE FROM tb_voucher WHERE id BETWEEN 992100 AND 992120");
+    }
+  }
+
+  private String claimStatus(String path, HttpHeaders headers, String claimId) throws Exception {
+    JsonNode result = json.readTree(http.exchange(path, org.springframework.http.HttpMethod.GET,
+        new HttpEntity<>(headers), String.class).getBody());
+    assertTrue(result.path("success").asBoolean());
+    assertEquals(claimId, result.path("data").path("order_id").asText());
+    return result.path("data").path("state").asText();
+  }
+
+  private boolean retryable(String path, HttpHeaders headers) throws Exception {
+    JsonNode result = json.readTree(http.exchange(path, org.springframework.http.HttpMethod.GET,
+        new HttpEntity<>(headers), String.class).getBody());
+    assertTrue(result.path("success").asBoolean());
+    return result.path("data").path("retryable").asBoolean();
+  }
+
+  private void assertPreviewAvailability(
+      String params, HttpHeaders headers, String expected, Integer stock) throws Exception {
+    for (String path : Arrays.asList("/voucher/preview", "/assistant/claim-preview")) {
+      JsonNode result = json.readTree(http.exchange(path + params,
+          org.springframework.http.HttpMethod.GET, new HttpEntity<>(headers), String.class)
+          .getBody());
+      assertTrue(result.path("success").asBoolean(), path);
+      JsonNode data = result.path("data");
+      assertEquals(expected, data.path("availability").asText(), path);
+      assertEquals("AVAILABLE".equals(expected), data.path("availableAtQuery").asBoolean(), path);
+      if (stock == null) {
+        assertFalse(data.hasNonNull("stock"), path);
+      } else {
+        assertEquals(stock.intValue(), data.path("stock").asInt(-1), path);
+      }
+    }
+  }
+
+  @Test
   void authenticatedHttpLoopExecutesRealCatalogToolWithoutCreatingOrders() throws Exception {
     int before = jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order", Integer.class);
     JsonNode call =
@@ -228,6 +361,51 @@ class AgentQueryIntegrationTest {
     assertTrue(items.toString().contains("991091"));
     assertFalse(items.toString().contains("991092"));
     assertEquals(0, data.path("sources").size());
+  }
+
+  @Test
+  void exactOwnedPaymentStatusSurvivesRejectedModelText() throws Exception {
+    jdbc.update(
+        "INSERT INTO tb_voucher_order(id,user_id,voucher_id,status,pay_value_snapshot) "
+            + "VALUES(991093,1010,991089,1,500)");
+    try {
+      scriptedReply("listMyOrders", "{}", "你已实付五元。");
+      when(model.completeBounded(anyString(), contains("991093"), anyInt()))
+          .thenReturn("{\"supported\":false}");
+      JsonNode data = answer("我的订单号 991093 付款了吗？");
+      assertEquals("ANSWERED", data.path("status").asText());
+      assertEquals("ORDER_STATUS", data.path("answerOrigin").asText());
+      assertEquals("订单 991093：待付款，尚未支付。", data.path("answer").asText());
+      assertTrue(data.path("observations").isEmpty());
+      verify(model).completeBounded(anyString(), contains("991093"), anyInt());
+    } finally {
+      jdbc.update("DELETE FROM tb_voucher_order WHERE id=991093");
+    }
+  }
+
+  @Test
+  void rejectedPaymentAnswerCannotUseAnotherUsersOrderOrMismatchedScope() throws Exception {
+    jdbc.update(
+        "INSERT INTO tb_voucher_order(id,user_id,voucher_id,status,pay_value_snapshot) "
+            + "VALUES(991094,1012,991089,1,500),(991095,1010,991089,1,500)");
+    try {
+      when(model.completeBounded(anyString(), anyString(), anyInt()))
+          .thenReturn("{\"supported\":false}");
+
+      scriptedReply("listMyOrders", "{}", "这笔订单待付款。");
+      JsonNode other = answer("订单 991094 付款了吗?");
+      assertEquals("INSUFFICIENT_EVIDENCE", other.path("status").asText());
+      assertFalse(other.path("answer").asText().contains("991094"));
+
+      scriptedReply("listMyOrders", "{}", "这笔订单待付款。");
+      String scoped = json.createObjectNode().put("query", "订单 991095 付款了吗?")
+          .put("voucherId", 991090).put("shopId", 1).toString();
+      JsonNode mismatch = json.readTree(post(true, scoped).getBody()).path("data");
+      assertEquals("INSUFFICIENT_EVIDENCE", mismatch.path("status").asText());
+      assertFalse(mismatch.path("answer").asText().contains("991095"));
+    } finally {
+      jdbc.update("DELETE FROM tb_voucher_order WHERE id IN (991094,991095)");
+    }
   }
 
   @Test

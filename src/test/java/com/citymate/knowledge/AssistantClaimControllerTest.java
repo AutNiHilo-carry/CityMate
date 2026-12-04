@@ -3,8 +3,6 @@ package com.citymate.knowledge;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -14,10 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.citymate.controller.AssistantClaimController;
 import com.citymate.controller.VoucherOrderController;
-import com.citymate.dto.QueryToolResult;
-import com.citymate.service.IQueryToolService;
+import com.citymate.dto.Result;
+import com.citymate.service.IVoucherBrowseService;
 import com.citymate.service.IVoucherOrderService;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -27,55 +24,40 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
 class AssistantClaimControllerTest {
+  private final IVoucherBrowseService browse = mock(IVoucherBrowseService.class);
+  private final IVoucherOrderService orders = mock(IVoucherOrderService.class);
+  private final AssistantClaimController controller = new AssistantClaimController(browse, orders);
+
   @Test
   void invalidIdsCannotDispatchAnyTool() {
-    IQueryToolService tools = mock(IQueryToolService.class);
-    assertFalse(
-        new AssistantClaimController(tools, mock(IVoucherOrderService.class))
-            .preview(0L, 1L)
-            .getSuccess());
-    verifyNoInteractions(tools);
+    assertFalse(controller.preview(0L, 1L).getSuccess());
+    verifyNoInteractions(browse);
   }
 
   @Test
-  void differentShopCannotSupplyThePreviewAndNoWriteToolIsUsed() {
-    IQueryToolService tools = mock(IQueryToolService.class);
-    Map<String, Object> row = new LinkedHashMap<>();
-    row.put("voucherId", "12");
-    row.put("shopId", "2");
-    when(tools.execute(eq("listShopVouchers"), anyMap()))
-        .thenReturn(
-            QueryToolResult.ok(
-                "listShopVouchers",
-                Collections.singletonMap("items", Collections.singletonList(row)),
-                null));
-    assertFalse(
-        new AssistantClaimController(tools, mock(IVoucherOrderService.class))
-            .preview(1L, 12L)
-            .getSuccess());
+  void mismatchedShopCannotSupplyPreview() {
+    when(browse.preview(1L, 12L)).thenReturn(Result.fail("wrong shop"));
+    assertFalse(controller.preview(1L, 12L).getSuccess());
+    verifyNoInteractions(orders);
   }
 
   @Test
-  void ticketIsIssuedOnlyForAnAvailableCouponInTheRequestedShop() {
-    IQueryToolService tools = mock(IQueryToolService.class);
-    IVoucherOrderService orders = mock(IVoucherOrderService.class);
+  void ticketAndRetryRequireAnAvailableExactVoucher() {
     Map<String, Object> row = new LinkedHashMap<>();
-    row.put("voucherId", "12");
+    row.put("voucherId", "21");
     row.put("shopId", "1");
     row.put("type", 0);
+    row.put("termsFingerprint", "terms");
     row.put("availableAtQuery", true);
-    when(tools.execute(eq("listShopVouchers"), anyMap()))
-        .thenReturn(
-            QueryToolResult.ok(
-                "listShopVouchers",
-                Collections.singletonMap("items", Collections.singletonList(row)),
-                null));
-    when(orders.issueClaimTicket(eq(12L), eq(0), anyString())).thenReturn("500");
-    AssistantClaimController controller = new AssistantClaimController(tools, orders);
-    assertEquals("500", controller.ticket(1L, 12L).getData().get("claimId"));
-    assertFalse(controller.preview(1L, 12L).getData().containsKey("claimId"));
+    when(browse.preview(1L, 21L)).thenReturn(Result.ok(row));
+    when(orders.issueClaimTicket(eq(21L), eq(0), eq("terms"))).thenReturn("500");
+    when(orders.canRetryClaim(500L, 21L, 0, "terms")).thenReturn(true);
+    assertEquals("500", controller.ticket(1L, 21L).getData().get("claimId"));
+    assertFalse(controller.preview(1L, 21L).getData().containsKey("claimId"));
+    assertTrue((Boolean) controller.retryEligibility(1L, 21L, 500L).getData().get("retryable"));
     row.put("availableAtQuery", false);
-    assertFalse(controller.ticket(1L, 12L).getData().containsKey("claimId"));
+    assertFalse(controller.ticket(1L, 21L).getData().containsKey("claimId"));
+    assertFalse((Boolean) controller.retryEligibility(1L, 21L, 500L).getData().get("retryable"));
   }
 
   @Test
@@ -96,25 +78,4 @@ class AssistantClaimControllerTest {
         .andExpect(status().isServiceUnavailable());
   }
 
-  @Test
-  void previewReturnsOnlyWhitelistedServerFields() {
-    IQueryToolService tools = mock(IQueryToolService.class);
-    Map<String, Object> row = new LinkedHashMap<>();
-    row.put("voucherId", "12");
-    row.put("shopId", "1");
-    row.put("internalNote", "private");
-    when(tools.execute(eq("listShopVouchers"), anyMap()))
-        .thenReturn(
-            QueryToolResult.ok(
-                "listShopVouchers",
-                Collections.singletonMap("items", Collections.singletonList(row)),
-                null));
-    Map<?, ?> data =
-        (Map<?, ?>)
-            new AssistantClaimController(tools, mock(IVoucherOrderService.class))
-                .preview(1L, 12L)
-                .getData();
-    assertTrue(data.containsKey("observedAt"));
-    assertFalse(data.containsKey("internalNote"));
-  }
 }

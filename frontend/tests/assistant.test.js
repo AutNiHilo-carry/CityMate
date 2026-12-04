@@ -9,7 +9,7 @@ const preview = { shopId: "4", voucherId: "10", type: 0, title: "演示券", rul
 const ticket = { ...preview, claimId: "9223372036854775807" };
 function claimVm(api) {
   const vm = { ...assistantPage.data(), user: { id: "1" }, userReady: true, destroyed: false, api, claimSession: 0, claimTimers: new Map() };
-  for (const name of ["prepareClaim", "confirmClaim", "refreshClaim", "recordClaim"]) vm[name] = assistantPage.methods[name].bind(vm);
+  for (const name of ["prepareClaim", "confirmClaim", "refreshClaim", "recordClaim", "retryClaim"]) vm[name] = assistantPage.methods[name].bind(vm);
   return vm;
 }
 
@@ -378,4 +378,54 @@ test("a seckill admission failure with an unknown result retains the exact reser
   assert.deepEqual(calls.at(-1).options.params, { claim: true });
   assert.equal(calls.filter(({ path, options }) =>
     path.startsWith("/voucher-order/") && options.method === "POST").length, 1);
+});
+
+test("a reload restores only the account's original claim and manual retry checks it first", async () => {
+  const storage = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+    getItem: key => storage.get(key),
+    setItem: (key, value) => storage.set(key, value),
+  } });
+  try {
+    const calls = [];
+    const vm = claimVm(async (path, options) => {
+      calls.push({ path, options });
+      if (path === "/assistant/claim-ticket") return { data: ticket };
+      assert.equal(options.params.claimId, ticket.claimId);
+      assert.match(storage.get("citymate:assistant-claims:1"), new RegExp(ticket.claimId));
+      throw new Error("connection dropped before the response");
+    });
+    vm.claimDialog = { card, preview, owner: "1", error: "" };
+    await vm.confirmClaim();
+    assert.equal(calls.length, 2);
+
+    const reloaded = claimVm(async (path, options) => {
+      calls.push({ path, options });
+      if (path === "/assistant/claim-retry") return { data: { retryable: true } };
+      if (options.method === "POST") return { data: ticket.claimId };
+      if (options.params?.claim) throw Object.assign(new Error("not found"), { status: 200 });
+      return { data: { id: ticket.claimId, status: 1 } };
+    });
+    reloaded.findShops = () => {};
+    assistantPage.created.call(reloaded);
+    assert.equal(reloaded.claimResults[0].orderId, ticket.claimId);
+    reloaded.user = { id: "2" };
+    reloaded.clearSearchLocation = () => {};
+    assistantPage.watch.user.call(reloaded, reloaded.user, { id: "1" });
+    assert.deepEqual(reloaded.claimResults, []);
+    reloaded.user = { id: "1" };
+    assistantPage.watch.user.call(reloaded, reloaded.user, { id: "2" });
+    await reloaded.retryClaim(reloaded.claimResults[0]);
+    assert.deepEqual(calls.slice(2).map(row => row.path), [
+      "/voucher-order/" + ticket.claimId, "/assistant/claim-retry",
+      "/voucher-order/ordinary/10", "/voucher-order/" + ticket.claimId,
+    ]);
+    assert.equal(calls[4].options.params.claimId, ticket.claimId);
+    assert.equal(reloaded.claimResults[0].uncertain, false);
+    assert.equal(storage.get("citymate:assistant-claims:1"), "[]");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "sessionStorage", previous);
+    else delete globalThis.sessionStorage;
+  }
 });

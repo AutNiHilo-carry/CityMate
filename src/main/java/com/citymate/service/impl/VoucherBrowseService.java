@@ -3,14 +3,14 @@ package com.citymate.service.impl;
 import com.citymate.dto.Result;
 import com.citymate.dto.VoucherOffer;
 import com.citymate.mapper.VoucherBrowseMapper;
+import com.citymate.reliability.VoucherAvailability;
 import com.citymate.reliability.VoucherTerms;
 import com.citymate.service.IVoucherBrowseService;
 import java.time.Instant;
-import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.springframework.stereotype.Service;
 
 /** Bounded database-side browsing, independent of claim execution. */
@@ -18,8 +18,11 @@ import org.springframework.stereotype.Service;
 public class VoucherBrowseService implements IVoucherBrowseService {
   private final VoucherBrowseMapper mapper;
 
-  public VoucherBrowseService(VoucherBrowseMapper mapper) {
+  private final VoucherAvailability availability;
+
+  public VoucherBrowseService(VoucherBrowseMapper mapper, VoucherAvailability availability) {
     this.mapper = mapper;
+    this.availability = availability;
   }
 
   public Result search(String keyword, Long typeId, Long shopId, Integer page, Integer size) {
@@ -39,9 +42,7 @@ public class VoucherBrowseService implements IVoucherBrowseService {
         text.isEmpty() ? null : text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     Long total = mapper.count(escaped, typeId, shopId);
     List<VoucherOffer> rows = mapper.search(escaped, typeId, shopId, size, (page - 1) * size);
-    for (VoucherOffer row : rows) {
-      setAvailability(row);
-    }
+    availability.apply(rows, 500);
     return Result.ok(rows, total);
   }
 
@@ -61,7 +62,7 @@ public class VoucherBrowseService implements IVoucherBrowseService {
   }
 
   @Override
-  public Result preview(Long shopId, Long voucherId) {
+  public Result<Map<String, Object>> preview(Long shopId, Long voucherId) {
     if (shopId == null || voucherId == null || invalidId(shopId) || invalidId(voucherId)) {
       return Result.fail("店铺或优惠券编号无效");
     }
@@ -69,7 +70,7 @@ public class VoucherBrowseService implements IVoucherBrowseService {
     if (row == null) {
       return Result.fail("优惠券已变化或已下架，请重新查询");
     }
-    setAvailability(row);
+    availability.apply(Collections.singletonList(row), 500);
     Map<String, Object> data = new HashMap<>();
     data.put("shopId", row.getShopId().toString());
     data.put("voucherId", row.getId().toString());
@@ -79,6 +80,8 @@ public class VoucherBrowseService implements IVoucherBrowseService {
     data.put("payCents", row.getPayValue());
     data.put("valueCents", row.getActualValue());
     data.put("termsFingerprint", VoucherTerms.fingerprint(row));
+    data.put("stock", row.getStock());
+    data.put("availability", row.getAvailability());
     data.put("beginTime", row.getBeginTime() == null ? null : row.getBeginTime().toString());
     data.put("endTime", row.getEndTime() == null ? null : row.getEndTime().toString());
     data.put("availableAtQuery", row.getOrderable());
@@ -86,16 +89,4 @@ public class VoucherBrowseService implements IVoucherBrowseService {
     return Result.ok(data);
   }
 
-  private void setAvailability(VoucherOffer row) {
-    LocalDateTime now = LocalDateTime.now();
-    row.setOrderable(
-        Objects.equals(row.getType(), 0)
-            || (Objects.equals(row.getType(), 1)
-                && row.getStock() != null
-                && row.getStock() > 0
-                && row.getBeginTime() != null
-                && row.getEndTime() != null
-                && !now.isBefore(row.getBeginTime())
-                && !now.isAfter(row.getEndTime())));
-  }
 }

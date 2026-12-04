@@ -7,17 +7,13 @@ import com.citymate.dto.Result;
 import com.citymate.dto.ShopSearchDTO;
 import com.citymate.dto.UserDTO;
 import com.citymate.entity.Voucher;
-import com.citymate.reliability.RedisScripts;
+import com.citymate.reliability.VoucherAvailability;
 import com.citymate.service.IQueryToolService;
 import com.citymate.service.ISeckillService;
 import com.citymate.service.IShopService;
 import com.citymate.service.IVoucherOrderService;
 import com.citymate.service.IVoucherService;
 import com.citymate.utils.UserHolder;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -29,7 +25,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -38,8 +33,6 @@ import java.util.function.Supplier;
 import javax.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 /** 仅包装四个只读业务查询；不反射调用任意 Service，不提供领券或管理操作。 */
@@ -51,14 +44,11 @@ public class QueryToolServiceImpl implements IQueryToolService {
           new LinkedHashSet<>(
               Arrays.asList("searchShops", "listShopVouchers", "listMyOrders", "getClaimStatus")));
 
-  private static final DefaultRedisScript<List> ADMISSION_SNAPSHOT =
-      RedisScripts.list("seckill-read-admission-stock.lua");
-
   private final IShopService shops;
   private final IVoucherService vouchers;
   private final IVoucherOrderService orders;
   private final ISeckillService claims;
-  private final StringRedisTemplate redis;
+  private final VoucherAvailability availability;
   private final ThreadPoolExecutor workers =
       new ThreadPoolExecutor(
           2,
@@ -73,15 +63,6 @@ public class QueryToolServiceImpl implements IQueryToolService {
           },
           new ThreadPoolExecutor.AbortPolicy());
 
-  // A Redis stall must leave time to return the already-loaded catalogue.
-  private final ThreadPoolExecutor admissionReads = new ThreadPoolExecutor(
-      2, 2, 0, TimeUnit.SECONDS, new SynchronousQueue<>(),
-      task -> {
-        Thread thread = new Thread(task, "citymate-admission-read");
-        thread.setDaemon(true);
-        return thread;
-      });
-
   @Value("${hmdp.agent.query-tools.timeout-ms:3000}")
   private long timeoutMillis = 3000;
 
@@ -90,12 +71,12 @@ public class QueryToolServiceImpl implements IQueryToolService {
       IVoucherService vouchers,
       IVoucherOrderService orders,
       ISeckillService claims,
-      StringRedisTemplate redis) {
+      VoucherAvailability availability) {
     this.shops = shops;
     this.vouchers = vouchers;
     this.orders = orders;
     this.claims = claims;
-    this.redis = redis;
+    this.availability = availability;
   }
 
   @Override
@@ -202,69 +183,12 @@ public class QueryToolServiceImpl implements IQueryToolService {
   private QueryToolResult voucherResult(String tool, long shopId, int limit) {
     List<Voucher> catalog = vouchers.listCurrentShopVouchers(shopId, limit + 1);
     List<Voucher> rows = catalog.subList(0, Math.min(limit, catalog.size()));
-    List<Voucher> seckill = new ArrayList<>();
-    List<String> keys = new ArrayList<>();
-    for (Voucher voucher : rows) {
-      voucher.setOrderable(Integer.valueOf(0).equals(voucher.getType()));
-      if (Integer.valueOf(1).equals(voucher.getType())) {
-        seckill.add(voucher);
-        keys.add("seckill:stock:" + voucher.getId());
-        keys.add("seckill:activity:" + voucher.getId());
-      }
-    }
-    List<?> snapshots = keys.isEmpty() ? Collections.emptyList() : readAdmissionSnapshots(keys);
-    boolean unavailable = snapshots == null || snapshots.size() != seckill.size();
-    if (!unavailable) {
-      for (int index = 0; index < seckill.size(); index++) {
-        applyAdmissionSnapshot(seckill.get(index), snapshots.get(index));
-      }
-    }
+    boolean available = availability.apply(rows, Math.max(1, Math.min(500, timeoutMillis / 3)));
     Map<String, Object> data = QueryToolViews.rows(rows, limit, QueryToolViews::voucher);
     data.put("truncated", catalog.size() > limit);
-    data.put("admissionSnapshotUnavailable", unavailable);
+    data.put("admissionSnapshotUnavailable", !available);
     data.put("note", "金额已批量复核。秒杀库存是准入快照，缺失时无法确认。资格尚未核验，不能保证领取成功");
     return QueryToolResult.ok(tool, Collections.unmodifiableMap(data), null);
-  }
-
-  private List<?> readAdmissionSnapshots(List<String> keys) {
-    Future<List<?>> pending = null;
-    try {
-      pending = admissionReads.submit(() -> redis.execute(ADMISSION_SNAPSHOT, keys));
-      return pending.get(Math.max(1, Math.min(500, timeoutMillis / 3)), TimeUnit.MILLISECONDS);
-    } catch (InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      return null;
-    } catch (ExecutionException | TimeoutException | RejectedExecutionException unavailable) {
-      log.warn("秒杀准入快照暂时不可用: {}", unavailable.getClass().getSimpleName());
-      return null;
-    } finally {
-      if (pending != null && !pending.isDone()) {
-        pending.cancel(true);
-      }
-    }
-  }
-
-  private void applyAdmissionSnapshot(Voucher voucher, Object value) {
-    if (!(value instanceof List)) {
-      return;
-    }
-    List<?> snapshot = (List<?>) value;
-    if (snapshot.size() != 3) {
-      return;
-    }
-    long remaining = ((Number) snapshot.get(0)).longValue();
-    if (remaining < 0 || remaining > Integer.MAX_VALUE) {
-      return;
-    }
-    voucher.setStock((int) remaining);
-    voucher.setBeginTime(admissionTime(snapshot.get(1)));
-    voucher.setEndTime(admissionTime(snapshot.get(2)));
-    voucher.setOrderable(remaining > 0);
-  }
-
-  private LocalDateTime admissionTime(Object millis) {
-    return LocalDateTime.ofInstant(
-        Instant.ofEpochMilli(((Number) millis).longValue()), ZoneId.systemDefault());
   }
 
   private static QueryToolResult rejected(String tool) {
@@ -293,6 +217,5 @@ public class QueryToolServiceImpl implements IQueryToolService {
   @PreDestroy
   public void close() {
     workers.shutdownNow();
-    admissionReads.shutdownNow();
   }
 }

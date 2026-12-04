@@ -168,7 +168,8 @@ Vue.component("voucher-card", {
         return "正在提交…";
       }
       if (!this.available) {
-        return "暂不可领取";
+        return ({ SOLD_OUT: "已领完", INACTIVE: "活动暂不可参与",
+          UNKNOWN: "库存待确认" })[this.voucher.availability] || "暂不可领取";
       }
       return Number(this.voucher.type) === 1
         ? "限时抢购"

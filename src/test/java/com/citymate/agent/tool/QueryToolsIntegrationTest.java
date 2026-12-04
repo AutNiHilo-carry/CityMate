@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.citymate.dto.QueryToolResult;
 import com.citymate.dto.QueryToolResult.Status;
 import com.citymate.dto.UserDTO;
+import com.citymate.reliability.VoucherAvailability;
 import com.citymate.service.IQueryToolService;
 import com.citymate.service.ISeckillService;
 import com.citymate.service.IShopService;
@@ -104,8 +105,9 @@ class QueryToolsIntegrationTest {
     // Closed TCP endpoint in the isolated audit container, using the actual Redis client.
     LettuceConnectionFactory offline = new LettuceConnectionFactory("127.0.0.1", 1);
     offline.afterPropertiesSet();
+    VoucherAvailability availability = new VoucherAvailability(new StringRedisTemplate(offline));
     QueryToolServiceImpl isolated =
-        new QueryToolServiceImpl(shops, vouchers, orders, claims, new StringRedisTemplate(offline));
+        new QueryToolServiceImpl(shops, vouchers, orders, claims, availability);
     try {
       QueryToolResult result =
           isolated.execute("listShopVouchers", arguments("shopId", 990710));
@@ -119,6 +121,7 @@ class QueryToolsIntegrationTest {
       assertFalse(items.get(1).containsKey("endTime"));
     } finally {
       isolated.close();
+      availability.close();
       offline.destroy();
       jdbc.update("DELETE FROM tb_voucher WHERE id IN (990711,990712)");
     }

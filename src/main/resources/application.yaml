@@ -3,6 +3,9 @@ server:
 spring:
   application:
     name: citymate
+  resources:
+    # Nginx serves the storefront and images. The Java service exposes APIs.
+    add-mappings: false
   datasource:
     driver-class-name: com.mysql.jdbc.Driver
     url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/hmdp?useSSL=false&serverTimezone=UTC}

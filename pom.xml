@@ -21,6 +21,16 @@
         <snakeyaml.version>1.33</snakeyaml.version>
         <citymate.test.reports>${project.build.directory}/surefire-reports</citymate.test.reports>
     </properties>
+    <dependencyManagement>
+        <dependencies>
+            <!-- Override the Commons IO 2.4 dependency declared by canal.client 1.1.8. -->
+            <dependency>
+                <groupId>commons-io</groupId>
+                <artifactId>commons-io</artifactId>
+                <version>2.22.0</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
         <dependency>
             <groupId>org.apache.kafka</groupId>

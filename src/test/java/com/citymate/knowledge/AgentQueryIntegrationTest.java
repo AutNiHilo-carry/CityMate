@@ -34,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.ApplicationContext;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -43,6 +44,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.servlet.HandlerMapping;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -54,6 +56,8 @@ import org.springframework.test.util.ReflectionTestUtils;
     })
 class AgentQueryIntegrationTest {
   @Autowired private TestRestTemplate http;
+
+  @Autowired private ApplicationContext context;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StringRedisTemplate redis;
   @Autowired private IKnowledgeService knowledge;
@@ -89,6 +93,14 @@ class AgentQueryIntegrationTest {
       headers.set("authorization", token);
     }
     return http.postForEntity("/agent/query", new HttpEntity<>(query, headers), String.class);
+  }
+
+  @Test
+  void javaDoesNotMapStaticResourcesButPublicCatalogStillWorks() throws Exception {
+    assertFalse(context.getBeansOfType(HandlerMapping.class).containsKey("resourceHandlerMapping"));
+    ResponseEntity<String> catalog = http.getForEntity("/shop/catalog", String.class);
+    assertEquals(200, catalog.getStatusCodeValue());
+    assertTrue(json.readTree(catalog.getBody()).path("success").asBoolean());
   }
 
   @Test

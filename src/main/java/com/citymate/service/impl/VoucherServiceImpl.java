@@ -1,6 +1,8 @@
 package com.citymate.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.citymate.cache.PublicCatalogFallback;
 import com.citymate.cache.VoucherCatalog;
 import com.citymate.dto.Result;
 import com.citymate.entity.SeckillVoucher;
@@ -58,9 +60,16 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
 
   @Resource
   private VoucherAvailability availability;
+  @Resource
+  private PublicCatalogFallback catalogFallback;
 
   @Override
   public Result queryVoucherOfShop(Long shopId) {
+    return Result.ok(catalogFallback.read(
+        () -> readCachedVouchers(shopId), () -> readVouchersWithoutRedis(shopId)));
+  }
+
+  private List<Voucher> readCachedVouchers(Long shopId) {
     VoucherCatalog catalog =
         cache.queryWithMutex(
             "cache:voucher-list:",
@@ -75,7 +84,7 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
             TimeUnit.MINUTES);
     List<Voucher> vouchers = new ArrayList<>();
     if (catalog == null || catalog.getIds() == null || catalog.getIds().isEmpty()) {
-      return Result.ok(vouchers);
+      return vouchers;
     }
     Map<Long, Voucher> frozenTerms = frozenTerms(catalog.getIds());
     for (Long id : catalog.getIds()) {
@@ -94,12 +103,27 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
       vouchers.add(voucher);
     }
     availability.apply(vouchers, 500);
-    return Result.ok(vouchers);
+    return vouchers;
+  }
+
+  private List<Voucher> readVouchersWithoutRedis(Long shopId) {
+    List<Voucher> rows = baseMapper.selectList(new LambdaQueryWrapper<Voucher>()
+        .eq(Voucher::getShopId, shopId)
+        .eq(Voucher::getStatus, 1)
+        .orderByAsc(Voucher::getId));
+    applyFrozenTerms(rows);
+    availability.withoutAdmissionSnapshot(rows);
+    return rows;
   }
 
   @Override
   public List<Voucher> listCurrentShopVouchers(long shopId, int limit) {
     List<Voucher> rows = baseMapper.selectActiveShopVouchers(shopId, limit);
+    applyFrozenTerms(rows);
+    return rows;
+  }
+
+  private void applyFrozenTerms(List<Voucher> rows) {
     List<Long> seckillIds = rows.stream()
         .filter(voucher -> Integer.valueOf(1).equals(voucher.getType()))
         .map(Voucher::getId).collect(Collectors.toList());
@@ -110,7 +134,6 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper, Voucher>
         VoucherTerms.applyFrozen(row, terms);
       }
     }
-    return rows;
   }
 
   private Map<Long, Voucher> frozenTerms(List<Long> ids) {

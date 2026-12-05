@@ -46,9 +46,7 @@ public class VoucherAvailability {
     List<Voucher> seckill = new ArrayList<>();
     List<String> keys = new ArrayList<>();
     for (Voucher voucher : rows) {
-      boolean ordinary = VoucherType.ORDINARY.matches(voucher.getType());
-      voucher.setOrderable(ordinary).setAvailability(ordinary ? "AVAILABLE" : "UNKNOWN")
-          .setStock(null).setBeginTime(null).setEndTime(null);
+      resetAvailability(voucher);
       if (VoucherType.SECKILL.matches(voucher.getType())) {
         seckill.add(voucher);
         keys.add("seckill:stock:" + voucher.getId());
@@ -66,6 +64,16 @@ public class VoucherAvailability {
       applyAdmissionSnapshot(seckill.get(index), snapshots.get(index));
     }
     return true;
+  }
+
+  public void withoutAdmissionSnapshot(List<? extends Voucher> rows) {
+    rows.forEach(this::resetAvailability);
+  }
+
+  private void resetAvailability(Voucher voucher) {
+    boolean ordinary = VoucherType.ORDINARY.matches(voucher.getType());
+    voucher.setOrderable(ordinary).setAvailability(ordinary ? "AVAILABLE" : "UNKNOWN")
+        .setStock(null).setBeginTime(null).setEndTime(null);
   }
 
   private List<?> readAdmissionSnapshots(List<String> keys, long timeoutMillis) {

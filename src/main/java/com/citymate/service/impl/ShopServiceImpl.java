@@ -8,6 +8,7 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.citymate.cache.PublicCatalogFallback;
 import com.citymate.dto.Result;
 import com.citymate.dto.ShopSearchDTO;
 import com.citymate.entity.Shop;
@@ -53,10 +54,18 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
   private CacheClient cacheClient;
 
   @Resource
+  private PublicCatalogFallback catalogFallback;
+
+  @Resource
   private IBusinessOutboxService outbox;
 
   @Override
   public Result queryById(Long id) {
+    Shop shop = catalogFallback.read(() -> readCachedShop(id), () -> getById(id));
+    return shop == null ? Result.fail("店铺不存在！") : Result.ok(shop);
+  }
+
+  private Shop readCachedShop(Long id) {
     // 解决缓存穿透
     Shop shop =
         cacheClient.queryWithPassThrough(
@@ -80,11 +89,7 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
           cacheClient.queryWithMutex(
               CACHE_SHOP_KEY, id, Shop.class, this::getById, CACHE_SHOP_TTL, TimeUnit.MINUTES);
     }
-    if (shop == null) {
-      return Result.fail("店铺不存在！");
-    }
-    // 7.返回
-    return Result.ok(shop);
+    return shop;
   }
 
   @Override

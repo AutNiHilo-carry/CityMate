@@ -10,10 +10,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.citymate.cache.PublicCatalogFallback;
 import com.citymate.dto.Result;
 import com.citymate.entity.Shop;
 import com.citymate.service.impl.ShopServiceImpl;
 import com.citymate.utils.CacheClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.Serializable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -24,6 +26,11 @@ class ShopCacheCompatibilityTest {
   static class Service extends ShopServiceImpl {
     int reads;
     Shop database;
+
+    Service() {
+      ReflectionTestUtils.setField(
+          this, "catalogFallback", new PublicCatalogFallback(new SimpleMeterRegistry()));
+    }
 
     @Override
     public Shop getById(Serializable id) {

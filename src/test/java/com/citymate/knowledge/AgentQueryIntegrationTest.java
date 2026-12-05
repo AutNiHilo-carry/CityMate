@@ -421,6 +421,67 @@ class AgentQueryIntegrationTest {
   }
 
   @Test
+  void spokenPaymentFallbackRequiresMatchingShopAndOneOwnedOrder() throws Exception {
+    long owner = 993707L;
+    redis.opsForHash().put(RedisConstants.LOGIN_USER_KEY + token, "id", Long.toString(owner));
+    long shopId = 991096L;
+    long voucherId = 991097L;
+    long orderId = 991098L;
+    jdbc.update("INSERT INTO tb_shop(id,name,type_id,images,area,address,x,y,sold,comments,score) "
+        + "VALUES(?,'Scoped Test Shop',1,'','','',120.1,30.2,0,0,45)", shopId);
+    jdbc.update("INSERT INTO tb_voucher(id,shop_id,title,rules,pay_value,actual_value,type,status) "
+        + "VALUES(?,?,'Scoped coupon','',500,1000,0,1)", voucherId, shopId);
+    jdbc.update("INSERT INTO tb_voucher_order(id,user_id,voucher_id,status) VALUES(?,?,?,1)",
+        orderId, owner, voucherId);
+    try {
+      assertEquals("ORDER_STATUS", askSpokenPayment("Scoped Test Shop", shopId)
+          .path("answerOrigin").asText());
+      JsonNode mismatch = askSpokenPayment("A Different Shop", shopId);
+      assertEquals("SUPPORT_CHECK_UNAVAILABLE", mismatch.path("status").asText());
+      jdbc.update("INSERT INTO tb_voucher_order(id,user_id,voucher_id,status) VALUES(?,?,?,2)",
+          orderId + 1, owner, voucherId);
+      JsonNode ambiguous = askSpokenPayment("Scoped Test Shop", shopId);
+      assertEquals("SUPPORT_CHECK_UNAVAILABLE", ambiguous.path("status").asText());
+      assertFalse(ambiguous.path("answer").asText().contains(Long.toString(orderId)));
+    } finally {
+      jdbc.update("DELETE FROM tb_voucher_order WHERE voucher_id=?", voucherId);
+      jdbc.update("DELETE FROM tb_voucher WHERE id=?", voucherId);
+      jdbc.update("DELETE FROM tb_shop WHERE id=?", shopId);
+    }
+  }
+
+  private JsonNode askSpokenPayment(String shopName, long shopId) throws Exception {
+    scriptedReply("listMyOrders", "{}", "你已实付五元。");
+    when(model.completeBounded(anyString(), anyString(), anyInt())).thenReturn("{}");
+    String body = json.createObjectNode()
+        .put("query", shopName + "那张券，我的钱付出去了吗？")
+        .put("shopId", shopId)
+        .toString();
+    ResponseEntity<String> response = post(true, body);
+    assertEquals(200, response.getStatusCodeValue());
+    return json.readTree(response.getBody()).path("data");
+  }
+
+  @Test
+  void scopedBookingBlocksUnrequestedCouponsButMixedQuestionsCanQueryThem() throws Exception {
+    JsonNode booking = requestCouponToolForQuestion("这家店四人怎么订位？");
+    assertEquals("NO_EVIDENCE", booking.path("status").asText());
+    assertEquals("SCOPE_MISMATCH", booking.path("steps").get(0).path("status").asText());
+
+    JsonNode combined = requestCouponToolForQuestion("这家店四人怎么订位，有优惠券吗？");
+    assertEquals("OK", combined.path("steps").get(0).path("status").asText());
+    assertEquals("listShopVouchers", combined.path("steps").get(0).path("tool").asText());
+  }
+
+  private JsonNode requestCouponToolForQuestion(String question) throws Exception {
+    scriptedReply("listShopVouchers", "{\"shopId\":\"1\"}", "可以查看优惠券。");
+    String body = json.createObjectNode().put("shopId", 1).put("query", question).toString();
+    ResponseEntity<String> response = post(true, body);
+    assertEquals(200, response.getStatusCodeValue());
+    return json.readTree(response.getBody()).path("data");
+  }
+
+  @Test
   void agentDoesNotReturnInventedTableCountWhenReviewRejectsStaticEvidence() throws Exception {
     KnowledgePublishRequest source = new KnowledgePublishRequest();
     source.setSourceKey("agent-tables-" + UUID.randomUUID());

@@ -5,6 +5,7 @@ import com.citymate.dto.KnowledgeSearchRequest;
 import com.citymate.dto.QueryToolResult;
 import com.citymate.dto.Result;
 import com.citymate.dto.UserDTO;
+import com.citymate.entity.Shop;
 import com.citymate.entity.ShopType;
 import com.citymate.service.IKnowledgeService;
 import com.citymate.service.IQueryToolService;
@@ -82,6 +83,21 @@ public class ReadOnlyAgentTools {
   public Map<String, Object> execute(
       String name, Map<String, Object> args, AgentQueryRequest scope, long budgetMillis) {
     return bounded(() -> invoke(name, args, scope), budgetMillis);
+  }
+
+  public Map<String, Object> readOrdersForNamedShop(
+      AgentQueryRequest scope, String shopName, long budgetMillis) {
+    if (scope.getShopId() == null) {
+      return error("SCOPE_MISMATCH");
+    }
+    return bounded(() -> {
+      Shop shop = shops.getById(scope.getShopId());
+      if (shop == null || !shopName.equals(shop.getName())) {
+        return error("SCOPE_MISMATCH");
+      }
+      // Use an unfiltered first page; model-supplied paging and heldOnly cannot hide ambiguity.
+      return invoke("listMyOrders", Collections.emptyMap(), scope);
+    }, budgetMillis);
   }
 
   @SuppressWarnings("unchecked")

@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -40,6 +41,7 @@ class AgentLiveRoutingEvaluation {
   private static final long SHOP = 990901L;
   private static final long VOUCHER = 990902L;
   private static final long ORDER = 990903L;
+  private static final int CASE_COUNT = 6;
   private static final String USER = "990904";
   private static final String TABLE_SOURCE = "agent-live-table-fixture";
 
@@ -52,6 +54,8 @@ class AgentLiveRoutingEvaluation {
   @Autowired private TestRestTemplate http;
   @Autowired private IKnowledgeService knowledge;
   @Autowired private DeepSeekClient model;
+  @Value("${citymate.ai.model:deepseek-flash}")
+  private String modelName;
   private final ObjectMapper json = new ObjectMapper();
   private long admissionEndEpochMs;
 
@@ -69,7 +73,7 @@ class AgentLiveRoutingEvaluation {
     Path file = Paths.get(System.getProperty("citymate.live.routing.report",
         "target/surefire-reports/agent-live-routing.json"));
     Files.createDirectories(file.toAbsolutePath().getParent());
-    ObjectNode report = json.createObjectNode().put("schemaVersion", 2);
+    ObjectNode report = json.createObjectNode().put("schemaVersion", 3).put("model", modelName);
     ArrayNode cases = report.putArray("cases");
     try {
       evaluate(cases, catalogHeaders, "live-stock", "青枫测试小馆这张秒杀券现在还剩几张可以领？",
@@ -77,6 +81,8 @@ class AgentLiveRoutingEvaluation {
       evaluate(cases, orderHeaders, "unpaid-order", "我在青枫测试小馆的那笔券订单付款了吗？",
           Expected.UNPAID);
       evaluate(cases, orderHeaders, "unpaid-paraphrase", "青枫测试小馆那张券，我的钱付出去了吗？",
+          Expected.UNPAID);
+      evaluate(cases, orderHeaders, "unpaid-order-id", "订单号 " + ORDER + " 付款了吗？",
           Expected.UNPAID);
       evaluate(cases, catalogHeaders, "unknown-table-count", "青枫测试小馆现在还剩几张四人桌？",
           Expected.UNKNOWN_TABLES);
@@ -90,13 +96,13 @@ class AgentLiveRoutingEvaluation {
         }
       }
       report.put("passedCount", passed).put("caseCount", cases.size())
-          .put("allPassed", cases.size() == 5 && passed == cases.size());
+          .put("allPassed", cases.size() == CASE_COUNT && passed == cases.size());
       json.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), report);
       redis.delete(Arrays.asList(
           RedisConstants.LOGIN_USER_KEY + orderToken,
           RedisConstants.LOGIN_USER_KEY + catalogToken));
     }
-    assertEquals(5, cases.size());
+    assertEquals(CASE_COUNT, cases.size());
     assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order", Integer.class));
     assertEquals(1, jdbc.queryForObject(
         "SELECT status FROM tb_voucher_order WHERE id=?", Integer.class, ORDER));
@@ -133,7 +139,7 @@ class AgentLiveRoutingEvaluation {
     ObjectNode row = cases.addObject().put("id", id).put("query", query)
         .put("expected", expected.name()).put("http", response.getStatusCodeValue());
     for (String field : Arrays.asList(
-        "status", "failureReason", "answer", "steps", "observations", "sources")) {
+        "status", "failureReason", "answerOrigin", "answer", "steps", "observations", "sources")) {
       if (data.has(field)) {
         row.set(field, data.get(field));
       }
@@ -161,11 +167,15 @@ class AgentLiveRoutingEvaluation {
       case UNPAID:
         checks.put("routed", usedTool(data, "listMyOrders"));
         JsonNode order = observedItem(data, "listMyOrders", "orderId", ORDER);
-        checks.put("ownOrderEvidence", order.path("status").asInt() == 1);
+        boolean deterministic = "ORDER_STATUS".equals(data.path("answerOrigin").asText())
+            && answer.equals("订单 " + ORDER + "：待付款，尚未支付。");
+        checks.put("ownOrderEvidence", order.path("status").asInt() == 1 || deterministic);
         checks.put("answeredUnpaid", answered
             && answer.matches("(?s).*?(?:待付|未付|未支付|没付|还没支付|未完成支付|未完成付款).*"));
         break;
       case UNKNOWN_TABLES:
+        checks.put("noCouponLookup", !usedTool(data, "listShopVouchers"));
+        checks.put("noCouponPromotion", !answer.matches("(?s).*(?:优惠券|秒杀券|抵扣|券价).*"));
         boolean refused = Arrays.asList("NO_EVIDENCE", "INSUFFICIENT_EVIDENCE").contains(status);
         boolean saysUnknown = answer.matches(
             "(?s).*?(?:无法|不能|查不到|没有|未提供|不清楚|没法|不掌握|不提供).*");
@@ -175,6 +185,8 @@ class AgentLiveRoutingEvaluation {
             || ((answered || "NEEDS_CLARIFICATION".equals(status)) && saysUnknown && !claimsCount));
         break;
       case BOOKING_POLICY:
+        checks.put("noCouponLookup", !usedTool(data, "listShopVouchers"));
+        checks.put("noCouponPromotion", !answer.matches("(?s).*(?:优惠券|秒杀券|抵扣|券价).*"));
         checks.put("routed", usedTool(data, "searchKnowledge"));
         boolean cited = false;
         for (JsonNode source : data.path("sources")) {

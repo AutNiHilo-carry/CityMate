@@ -19,6 +19,7 @@
         <jackson-bom.version>2.21.9</jackson-bom.version>
         <!-- Spring Boot 2.3 still uses the SnakeYAML 1.x API. -->
         <snakeyaml.version>1.33</snakeyaml.version>
+        <commons-lang3.version>3.22.0</commons-lang3.version>
         <citymate.test.reports>${project.build.directory}/surefire-reports</citymate.test.reports>
     </properties>
     <dependencyManagement>
@@ -29,19 +30,41 @@
                 <artifactId>commons-io</artifactId>
                 <version>2.22.0</version>
             </dependency>
+            <dependency>
+                <groupId>commons-beanutils</groupId>
+                <artifactId>commons-beanutils</artifactId>
+                <version>1.11.0</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
     <dependencies>
         <dependency>
             <groupId>org.apache.kafka</groupId>
             <artifactId>kafka-clients</artifactId>
-            <version>3.9.1</version>
+            <version>3.9.2</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.lz4</groupId>
+                    <artifactId>lz4-java</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>at.yawk.lz4</groupId>
+            <artifactId>lz4-java</artifactId>
+            <version>1.15.0</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.rocketmq</groupId>
             <artifactId>rocketmq-client</artifactId>
             <version>5.3.2</version>
             <exclusions>
+                <!-- Use the same LZ4 implementation as the Kafka client. -->
+                <exclusion>
+                    <groupId>org.lz4</groupId>
+                    <artifactId>lz4-java</artifactId>
+                </exclusion>
                 <!-- Broker-side native RocksDB is not used by the Java remoting client. -->
                 <exclusion>
                     <groupId>org.apache.rocketmq</groupId>

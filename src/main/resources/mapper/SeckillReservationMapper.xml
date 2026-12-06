@@ -55,7 +55,7 @@
 
     <sql id="activeDelivery">
         SELECT 1 FROM tb_business_outbox b
-        WHERE b.aggregate_id=r.order_id AND b.kind IN ('SECKILL_FULFILL','SECKILL_RETRY')
+        WHERE b.aggregate_id=${aggregateId} AND b.kind IN ('SECKILL_FULFILL','SECKILL_RETRY')
           AND b.state IN ('PENDING','SENDING','SENT')
     </sql>
 
@@ -63,7 +63,7 @@
         SELECT r.order_id FROM tb_seckill_reservation r
         WHERE r.state='PROCESSING' AND r.updated_at &lt; TIMESTAMPADD(MINUTE,-#{ageMinutes},NOW(3))
           AND r.order_id &gt; #{afterId}
-          AND NOT EXISTS (<include refid="activeDelivery"/>)
+          AND NOT EXISTS (<include refid="activeDelivery"><property name="aggregateId" value="r.order_id"/></include>)
         ORDER BY r.order_id LIMIT #{limit}
     </select>
 
@@ -75,10 +75,7 @@
     </select>
 
     <select id="hasActiveDelivery" resultType="boolean">
-        SELECT EXISTS (
-            SELECT 1 FROM tb_seckill_reservation r WHERE r.order_id=#{orderId}
-              AND EXISTS (<include refid="activeDelivery"/>)
-        )
+        SELECT EXISTS (<include refid="activeDelivery"><property name="aggregateId" value="#{orderId}"/></include>)
     </select>
 
     <insert id="insertDeadLetter">

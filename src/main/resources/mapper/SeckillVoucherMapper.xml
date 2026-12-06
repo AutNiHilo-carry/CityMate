@@ -63,7 +63,7 @@
     </select>
 
     <select id="selectInventory" resultType="map">
-        SELECT a.total_stock,s.stock
+        SELECT a.total_stock,a.has_published,s.stock
         FROM tb_seckill_activity a
         JOIN tb_seckill_voucher s USING(voucher_id)
         WHERE voucher_id=#{voucherId}

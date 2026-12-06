@@ -81,6 +81,14 @@ groups:
         for: 1m
         labels: {severity: warning}
         annotations: {summary: "存在需要人工复核的秒杀预占"}
+      - alert: SeckillOrphanPreDeduction
+        expr: sum(increase(hmdp_seckill_orphan_pre_deductions_total[10m])) > 0
+        labels: {severity: warning}
+        annotations: {summary: "巡检发现疑似孤立预扣，请核对订单与消息轨迹"}
+      - alert: SeckillRedisStockAnomaly
+        expr: sum by(reason) (increase(hmdp_seckill_redis_stock_anomalies_total[10m])) > 0
+        labels: {severity: warning}
+        annotations: {summary: "巡检发现 Redis 秒杀库存或活动状态异常"}
       - alert: SeckillConsumptionSlow
         expr: histogram_quantile(0.95, sum by(le)(rate(hmdp_seckill_consume_seconds_bucket[5m]))) > 1
         for: 2m

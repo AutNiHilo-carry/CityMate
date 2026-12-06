@@ -77,6 +77,10 @@ public class SeckillServiceImpl implements ISeckillService {
       RedisScripts.number("seckill-ack-stream.lua");
   private static final DefaultRedisScript<Long> CLEAN_STREAM =
       RedisScripts.number("seckill-clean-stream.lua");
+  private static final DefaultRedisScript<List> SCAN_PREDEDUCTIONS =
+      RedisScripts.list("seckill-scan-reservations.lua");
+  private static final DefaultRedisScript<List> INVENTORY_STATE =
+      RedisScripts.list("seckill-read-inventory-state.lua");
   private static final int RESERVATION_INSPECTION_BATCH = 100;
   private static final String INITIAL_PREPARING = "INITIAL_PREPARING";
 
@@ -111,6 +115,7 @@ public class SeckillServiceImpl implements ISeckillService {
   private volatile boolean running;
   private String pendingCursor = "-";
   private long inspectionAfterOrderId;
+  private final Map<Long, String> preDeductionCursors = new HashMap<>();
   private final AtomicLong streamLag = new AtomicLong();
   private final AtomicLong reviewSize = new AtomicLong();
   private final AtomicLong pendingSize = new AtomicLong();
@@ -149,6 +154,11 @@ public class SeckillServiceImpl implements ISeckillService {
     metrics.gauge("hmdp.seckill.stream.entries", streamSize);
     metrics.gauge("hmdp.seckill.lag", streamLag);
     metrics.gauge("hmdp.seckill.review", reviewSize);
+    metrics.counter("hmdp.seckill.orphan.pre.deductions");
+    for (String reason : Arrays.asList("activity_missing", "activity_invalid", "stock_missing",
+        "stock_invalid", "unavailable", "settled_difference")) {
+      metrics.counter("hmdp.seckill.redis.stock.anomalies", "reason", reason);
+    }
   }
 
   @PostConstruct
@@ -741,12 +751,7 @@ public class SeckillServiceImpl implements ISeckillService {
   }
 
   private boolean hasStreamWorkForInspection(long orderId) {
-    Long tracked =
-        redis.execute(
-            RESERVATION_STREAM_WORK,
-            Arrays.asList(STREAM, "seckill:request:" + orderId),
-            GROUP,
-            Long.toString(orderId));
+    Long tracked = readTrackedStreamWork(orderId);
     if (tracked != null && tracked >= 0) {
       return tracked != 0;
     }
@@ -754,6 +759,42 @@ public class SeckillServiceImpl implements ISeckillService {
       return false;
     }
     return hasGroupStreamWork();
+  }
+
+  private Long readTrackedStreamWork(long orderId) {
+    return redis.execute(
+        RESERVATION_STREAM_WORK,
+        Arrays.asList(STREAM, "seckill:request:" + orderId),
+        GROUP,
+        Long.toString(orderId));
+  }
+
+  private void inspectOrphanPreDeductions(long voucherId) {
+    String ownersKey = "seckill:requests:" + voucherId;
+    List<?> page =
+        redis.execute(
+            SCAN_PREDEDUCTIONS,
+            Collections.singletonList(ownersKey),
+            preDeductionCursors.getOrDefault(voucherId, "0"),
+            Long.toString(TimeUnit.MINUTES.toMillis(Math.max(1, reservationStaleMinutes))),
+            Long.toString(voucherId));
+    if (page == null || page.isEmpty()) {
+      return;
+    }
+    preDeductionCursors.put(voucherId, page.get(0).toString());
+    for (int i = 1; i < page.size(); i += 2) {
+      String user = page.get(i).toString();
+      long orderId = Long.parseLong(page.get(i + 1).toString());
+      if (Long.valueOf(0).equals(readTrackedStreamWork(orderId))
+          && seckillReservationMapper.selectReservation(orderId) == null
+          && voucherOrderMapper.selectById(orderId) == null
+          && !seckillReservationMapper.hasActiveDelivery(orderId)
+          && Long.toString(orderId).equals(redis.opsForHash().get(ownersKey, user))
+          && Long.valueOf(0).equals(readTrackedStreamWork(orderId))) {
+        metrics.counter("hmdp.seckill.orphan.pre.deductions").increment();
+        log.warn("发现疑似秒杀孤立预扣，库存未变更 voucherId={} orderId={}", voucherId, orderId);
+      }
+    }
   }
 
   private void rebuildBuyerIndex(long voucherId) {
@@ -870,20 +911,37 @@ public class SeckillServiceImpl implements ISeckillService {
 
     long persistedOrderCount = voucherOrderMapper.countActiveInventoryOrders(voucherId);
     long unresolvedReservationCount = seckillReservationMapper.countUnfinishedRequests(voucherId);
-    String redisRemainingStock = redis.opsForValue().get("seckill:stock:" + voucherId);
+    List<?> stockSnapshot =
+        redis.execute(
+            INVENTORY_STATE,
+            Arrays.asList("seckill:stock:" + voucherId, "seckill:activity:" + voucherId));
+    String redisStockState =
+        stockSnapshot == null ? "unavailable" : stockSnapshot.get(0).toString();
+    String redisRemainingStock =
+        stockSnapshot != null && stockSnapshot.size() > 1 ? stockSnapshot.get(1).toString() : null;
+    Long redisRemaining = null;
+    if ("valid".equals(redisStockState)) {
+      try {
+        redisRemaining = Long.valueOf(redisRemainingStock);
+      } catch (NumberFormatException invalidStock) {
+        redisStockState = "stock_invalid";
+      }
+    }
     report.put("initial_stock", initialStock);
     report.put("database_remaining", databaseRemainingStock);
     report.put("persisted_orders", persistedOrderCount);
     report.put("database_consistent", initialStock == databaseRemainingStock + persistedOrderCount);
     report.put("unresolved_reservations", unresolvedReservationCount);
     report.put("redis_remaining", redisRemainingStock);
+    report.put("redis_stock_state", redisStockState);
+    Object published = inventoryRows.get(0).get("has_published");
+    report.put("published",
+        Boolean.TRUE.equals(published) || (published instanceof Number
+            && ((Number) published).intValue() == 1));
     report.put(
         "redis_difference",
-        redisRemainingStock == null
-            ? null
-            : databaseRemainingStock
-                - Long.parseLong(redisRemainingStock)
-                - unresolvedReservationCount);
+        redisRemaining == null ? null
+            : databaseRemainingStock - redisRemaining - unresolvedReservationCount);
     report.put("note", "差异可能包含尚未被消费者登记的在途消息；本接口只报告，不覆盖库存");
     metrics
         .counter(
@@ -898,18 +956,43 @@ public class SeckillServiceImpl implements ISeckillService {
 
   @Scheduled(fixedDelay = 60000)
   public void checkActivityInventoryConsistency() {
-    for (Long id : seckillVoucherMapper.selectActivityVoucherIds()) {
+    List<Long> activityIds = seckillVoucherMapper.selectActivityVoucherIds();
+    preDeductionCursors.keySet().retainAll(activityIds);
+    for (Long id : activityIds) {
       try {
+        boolean streamIdle = !hasGroupStreamWork();
         @SuppressWarnings("unchecked")
         Map<String, Object> report =
             (Map<String, Object>) queryInventoryReconciliationReport(id).getData();
-        if (report != null && !Boolean.TRUE.equals(report.get("database_consistent"))) {
+        if (report == null) {
+          continue;
+        }
+        if (!Boolean.TRUE.equals(report.get("database_consistent"))) {
           log.warn("秒杀库存对账差异: {}", report);
         }
+        String stockState = report.get("redis_stock_state").toString();
+        if (Boolean.TRUE.equals(report.get("published"))
+            && !"inactive".equals(stockState)
+            && !"valid".equals(stockState)) {
+          reportRedisStockAnomaly(id, stockState);
+        }
+        Object difference = report.get("redis_difference");
+        if (streamIdle
+            && difference != null
+            && ((Number) difference).longValue() != 0
+            && !hasUnfinishedActivityWork(id)) {
+          reportRedisStockAnomaly(id, "settled_difference");
+        }
+        inspectOrphanPreDeductions(id);
       } catch (RuntimeException e) {
         log.warn("秒杀对账暂时不可用: {}", id, e);
       }
     }
+  }
+
+  private void reportRedisStockAnomaly(long voucherId, String reason) {
+    metrics.counter("hmdp.seckill.redis.stock.anomalies", "reason", reason).increment();
+    log.warn("发现 Redis 秒杀库存异常 voucherId={} reason={}", voucherId, reason);
   }
 
   @Override

@@ -19,6 +19,7 @@ import com.citymate.service.impl.SeckillServiceImpl;
 import com.citymate.service.impl.VoucherOrderServiceImpl;
 import com.citymate.utils.UserHolder;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -66,6 +67,7 @@ class SeckillCompensationIntegrationTest {
   @Autowired IBusinessEventService consumer;
   @Autowired IOperationsService operations;
   @Autowired TransactionTemplate transactions;
+  @Autowired MeterRegistry metrics;
   private long orderId;
   private final List<Map<String, Object>> trace = new ArrayList<>();
 
@@ -119,6 +121,50 @@ class SeckillCompensationIntegrationTest {
     jdbc.execute("DROP TRIGGER IF EXISTS phase4_reject_event");
     jdbc.execute("DROP TRIGGER IF EXISTS phase4_reject_inbox");
     UserHolder.removeUser();
+  }
+
+  @Test
+  void orphanInspectionWaitsForStreamWorkAndReportsWithoutRestocking() {
+    createInspectionGroup();
+    double before = metrics.counter("hmdp.seckill.orphan.pre.deductions").count();
+    jdbc.update("DELETE FROM tb_seckill_reservation WHERE order_id=?", orderId);
+    String requestKey = "seckill:request:" + orderId;
+    Object streamId = redis.opsForHash().get(requestKey, "streamIds");
+    redis.opsForHash().put(requestKey, "state", "PROCESSING");
+    redis.opsForHash().put(requestKey, "streamIds", "1-0," + streamId);
+
+    coordinator.checkActivityInventoryConsistency();
+    assertEquals(before, metrics.counter("hmdp.seckill.orphan.pre.deductions").count());
+    MapRecord<String, Object, Object> message = readInspectionMessages().get(0);
+    coordinator.checkActivityInventoryConsistency();
+    assertEquals(before, metrics.counter("hmdp.seckill.orphan.pre.deductions").count());
+
+    acknowledgeInspectionMessage(message);
+    outbox.insertSeckillRetry(orderId);
+    coordinator.checkActivityInventoryConsistency();
+    assertEquals(before, metrics.counter("hmdp.seckill.orphan.pre.deductions").count());
+    jdbc.update("DELETE FROM tb_business_outbox WHERE aggregate_id=?", orderId);
+    coordinator.checkActivityInventoryConsistency();
+    assertEquals(before + 1, metrics.counter("hmdp.seckill.orphan.pre.deductions").count());
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(
+        String.valueOf(orderId),
+        redis.opsForHash().get("seckill:requests:" + SKU, String.valueOf(USER)));
+  }
+
+  @Test
+  void publishedActivityReportsInvalidRedisStockWithoutFailingReconciliation() {
+    String stock = "seckill:stock:" + SKU;
+    String metric = "hmdp.seckill.redis.stock.anomalies";
+    double invalid = metrics.counter(metric, "reason", "stock_invalid").count();
+    double missing = metrics.counter(metric, "reason", "stock_missing").count();
+    redis.opsForValue().set(stock, "-1");
+    assertTrue(coordinator.queryInventoryReconciliationReport(SKU).getSuccess());
+    coordinator.checkActivityInventoryConsistency();
+    assertEquals(invalid + 1, metrics.counter(metric, "reason", "stock_invalid").count());
+    redis.delete(stock);
+    coordinator.checkActivityInventoryConsistency();
+    assertEquals(missing + 1, metrics.counter(metric, "reason", "stock_missing").count());
   }
 
   @Test

@@ -243,7 +243,8 @@ class QueryToolServiceTest {
     assertEquals(true, rows.get(0).get("availableAtQuery"));
     assertFalse(rows.get(1).containsKey("stock"));
     assertFalse(rows.get(1).containsKey("endTime"));
-    assertEquals(false, rows.get(1).get("availableAtQuery"));
+    assertEquals("UNKNOWN", rows.get(1).get("availability"));
+    assertFalse(rows.get(1).containsKey("availableAtQuery"));
     verify(redis).execute(any(), eq(keys));
   }
 
@@ -265,7 +266,8 @@ class QueryToolServiceTest {
       List<Map<String, Object>> rows = voucherRows(result);
       assertEquals(200L, rows.get(0).get("payCents"));
       assertEquals(true, rows.get(0).get("availableAtQuery"));
-      assertEquals(false, rows.get(1).get("availableAtQuery"));
+      assertEquals("UNKNOWN", rows.get(1).get("availability"));
+      assertFalse(rows.get(1).containsKey("availableAtQuery"));
       assertFalse(rows.get(1).containsKey("stock"));
       assertFalse(rows.get(1).containsKey("endTime"));
     }

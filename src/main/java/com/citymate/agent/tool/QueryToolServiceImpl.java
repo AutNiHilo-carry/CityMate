@@ -187,7 +187,8 @@ public class QueryToolServiceImpl implements IQueryToolService {
     Map<String, Object> data = QueryToolViews.rows(rows, limit, QueryToolViews::voucher);
     data.put("truncated", catalog.size() > limit);
     data.put("admissionSnapshotUnavailable", !available);
-    data.put("note", "金额已批量复核。秒杀库存是准入快照，缺失时无法确认。资格尚未核验，不能保证领取成功");
+    data.put("note", "金额已批量复核。UNKNOWN表示库存与活动时段无法确认。"
+        + "INACTIVE表示活动当前不可参与，原因还需确认。资格尚未核验，不能保证领取成功");
     return QueryToolResult.ok(tool, Collections.unmodifiableMap(data), null);
   }
 

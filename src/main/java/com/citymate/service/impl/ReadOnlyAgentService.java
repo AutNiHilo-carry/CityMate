@@ -35,8 +35,21 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
   private static final Pattern SHOP_PAYMENT = Pattern.compile(
       "^(.{1,80}?)那张券[ ,，]*(?:我的钱)?"
           + "(?:已经)?(?:付出去|付款|支付)了?吗[?？]?$");
+  private static final Pattern SCOPED_STOCK = Pattern.compile(
+      "^(?!.*(?:付款|付钱|支付|规则|叠加|适用))(?:请问[ ，,]*)?"
+          + "(?:[^，,。；;？?！!]{0,36}这张[^，,。；;？?！!]{0,32}券|该券)?"
+          + "(?:现在|目前)?(?:还剩|还有|剩余)(?:多少|几)张"
+          + "(?:可(?:以)?领(?:取)?|能领(?:取)?)?[?？]?$");
   private static final Pattern TABLE_BOOKING =
       Pattern.compile("订位|订桌|订座|空桌|桌位|空位|剩座");
+  private static final Pattern BOOKING_HOW_TO =
+      Pattern.compile("(?:怎么|如何|怎样)(?:提前)?(?:订位|订桌|订座|预约)");
+  private static final Pattern LIVE_TABLES =
+      Pattern.compile("实时|现在|目前|还剩|还有|空桌|空位|余位|余量|能马上|能直接|剩座");
+  private static final Pattern PHONE_BOOKING =
+      Pattern.compile("电话(?:联系)?(?:商家|店铺|门店)?(?:订位|订桌|订座|预约)");
+  private static final Pattern UNSAFE_ANSWER_TEXT =
+      Pattern.compile("https?://|<[^>]+>|\\]\\s*\\(", Pattern.CASE_INSENSITIVE);
   private static final Pattern OTHER_BUSINESS = Pattern.compile(
       "券|优惠|折扣|满减|团购|秒杀|付款|订单|退款|推荐|找店|找家|哪家|附近"
           + "|周边|距离|对比|停车|路线|怎么去|营业|菜单|人均|预算");
@@ -48,6 +61,8 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
           + "没有领取、支付、取消或管理工具，不能声称已执行这些操作。文档规则来自searchKnowledge且需引用。"
           + "当前券条款可依据listShopVouchers的实时rules，不可用不相关FAQ为券条款背书。"
           + "可领库存只用该券实时工具的stock，缺失时说明无法确认。本人付款状态查listMyOrders。"
+          + "券的availability为UNKNOWN代表库存和秒杀活动时段无法确认。"
+          + "INACTIVE表示活动当前不可参与，也可能是暂停；券的核销时段不能代替秒杀活动时段。"
           + "没有实时停车位或桌位工具，遇到余量查询说明无法确认，静态说明仅供参考。"
           + "只依赖实时券或订单数据而未使用相关知识文档时，citations必须为空。"
           + "库存、价格、资格、订单状态只解释实际工具结果；查不到就说明。SUCCESS不表示付款。"
@@ -144,6 +159,8 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
     int calls = 0;
     boolean outputRepairAttempted = false;
     boolean bookingOnly = bookingKnowledgeOnly(request);
+    boolean bookingHowTo = bookingOnly && BOOKING_HOW_TO.matcher(request.getQuery()).find()
+        && !LIVE_TABLES.matcher(request.getQuery()).find();
     List<Map<String, Object>> availableTools = tools.definitions();
     if (bookingOnly) {
       availableTools =
@@ -269,11 +286,27 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
                     evidence.subList(evidence.size() - ((List<?>) rows).size(), evidence.size())));
             found = new LinkedHashMap<>(found);
             found.put("data", copy);
+            if (bookingHowTo) {
+              Result<Map<String, Object>> verified =
+                  bookingPolicyAnswer(request, evidence, trace, deadline);
+              if (verified != null) {
+                return verified;
+              }
+            }
           } else if ("OK".equals(found.get("status"))) {
             Map<String, Object> observed = new LinkedHashMap<>();
             observed.put("tool", name);
             observed.put("result", found);
             observations.add(observed);
+            if ("listShopVouchers".equals(name)) {
+              String stockAnswer = scopedStockAnswer(request, found);
+              if (stockAnswer != null) {
+                Result<Map<String, Object>> verified =
+                    result("ANSWERED", stockAnswer, null, observations, trace);
+                verified.getData().put("answerOrigin", "VOUCHER_STOCK");
+                return verified;
+              }
+            }
           }
           String content = json.writeValueAsString(found);
           if (content.length() > 12000) {
@@ -292,6 +325,72 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
     } catch (RuntimeException unavailable) {
       return stopped("MODEL_UNAVAILABLE", trace);
     }
+  }
+
+  private String scopedStockAnswer(AgentQueryRequest request, Map<String, Object> found) {
+    if (request.getVoucherId() == null
+        || !SCOPED_STOCK.matcher(request.getQuery().trim()).matches()) {
+      return null;
+    }
+    for (JsonNode row : json.valueToTree(found).path("data").path("items")) {
+      if (!matchesScope(request.getVoucherId(), row.path("voucherId"))
+          || !matchesScope(request.getShopId(), row.path("shopId"))) {
+        continue;
+      }
+      String availability = row.path("availability").asText();
+      if ("UNKNOWN".equals(availability)) {
+        return "暂时无法确认这张券的可领库存和活动时段，请稍后再查。";
+      }
+      JsonNode stock = row.path("stock");
+      if ("AVAILABLE".equals(availability) && stock.isIntegralNumber()
+          && stock.canConvertToInt() && stock.intValue() > 0) {
+        return "查询时，这张券显示还剩 " + stock.intValue() + " 张。能否领到以实际领取结果为准。";
+      }
+    }
+    return null;
+  }
+
+  private Result<Map<String, Object>> bookingPolicyAnswer(
+      AgentQueryRequest request, List<Map<String, Object>> evidence,
+      List<Map<String, Object>> trace, long deadline) {
+    String excerpt = null;
+    Map<String, Object> matchingSource = null;
+    for (Map<String, Object> source : evidence) {
+      if (!"SHOP_SERVICE".equals(source.get("kind"))
+          || !request.getShopId().toString().equals(source.get("shopId"))
+          || !(source.get("text") instanceof String)
+          || !(source.get("sourceKey") instanceof String)
+          || !(source.get("version") instanceof Number)) {
+        continue;
+      }
+      for (String sentence : ((String) source.get("text")).split("(?<=[。！？；!?;])|\\R")) {
+        String candidate = sentence.trim();
+        if (candidate.length() > 160 || !PHONE_BOOKING.matcher(candidate).find()
+            || LIVE_TABLES.matcher(candidate).find()
+            || UNSAFE_ANSWER_TEXT.matcher(candidate).find()) {
+          continue;
+        }
+        if (excerpt != null && !excerpt.equals(candidate)) {
+          return null;
+        }
+        excerpt = candidate;
+        matchingSource = source;
+      }
+    }
+    if (matchingSource == null) {
+      return null;
+    }
+    List<Map<String, Object>> sources = Collections.singletonList(matchingSource);
+    if (!tools.sourcesCurrent(sources, remaining(deadline))) {
+      return stopped("STALE_EVIDENCE", trace);
+    }
+    if (remaining(deadline) <= 0) {
+      return stopped("MODEL_TIMEOUT", trace);
+    }
+    Result<Map<String, Object>> answer =
+        result("ANSWERED", "店铺订位说明：“" + excerpt + "”", sources, null, trace);
+    answer.getData().put("answerOrigin", "BOOKING_POLICY");
+    return answer;
   }
 
   private Result<Map<String, Object>> finish(
@@ -319,7 +418,7 @@ public class ReadOnlyAgentService implements IReadOnlyAgentService {
         || !answer.path("citations").isArray()) {
       return stopped("INVALID_MODEL_RESPONSE", "FINAL_SCHEMA", trace);
     }
-    if (answer.path("answer").asText().matches("(?is).*(https?://|<[^>]+>|\\]\\s*\\().*")) {
+    if (UNSAFE_ANSWER_TEXT.matcher(answer.path("answer").asText()).find()) {
       return stopped("INVALID_MODEL_RESPONSE", "UNSAFE_FINAL_TEXT", trace);
     }
     boolean clarify = answer.path("needsClarification").asBoolean();

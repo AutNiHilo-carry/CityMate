@@ -59,7 +59,9 @@ final class QueryToolViews {
     put(row, "stock", voucher.getStock(), false);
     put(row, "beginTime", voucher.getBeginTime(), false);
     put(row, "endTime", voucher.getEndTime(), false);
-    put(row, "availableAtQuery", voucher.getOrderable(), false);
+    if (!"UNKNOWN".equals(voucher.getAvailability())) {
+      put(row, "availableAtQuery", voucher.getOrderable(), false);
+    }
     put(row, "availability", voucher.getAvailability(), false);
     return row;
   }

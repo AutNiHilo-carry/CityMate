@@ -116,7 +116,8 @@ class QueryToolsIntegrationTest {
       assertEquals(2, items.size());
       assertEquals(100L, items.get(0).get("payCents"));
       assertEquals(true, items.get(0).get("availableAtQuery"));
-      assertEquals(false, items.get(1).get("availableAtQuery"));
+      assertEquals("UNKNOWN", items.get(1).get("availability"));
+      assertFalse(items.get(1).containsKey("availableAtQuery"));
       assertFalse(items.get(1).containsKey("stock"));
       assertFalse(items.get(1).containsKey("endTime"));
     } finally {

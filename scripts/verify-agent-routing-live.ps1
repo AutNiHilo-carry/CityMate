@@ -1,3 +1,4 @@
+param([ValidateSet('routing','voucher')][string]$Suite = 'routing')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root '.env'
@@ -14,6 +15,7 @@ $composeOverride = @{
     audit = @{
       environment = @{
         CITYMATE_LIVE_ROUTING = 'true'
+        CITYMATE_LIVE_ROUTING_SUITE = $Suite
         CITYMATE_AI_ENABLED = 'true'
         DEEPSEEK_API_KEY = '${DEEPSEEK_API_KEY:?Configure model key}'
         DEEPSEEK_MODEL = '${DEEPSEEK_MODEL:-deepseek-flash}'
@@ -41,7 +43,7 @@ fi
 exit $result
 '@
 $started = $false
-Write-Output "LIVE_ROUTING_RUN=$run"
+Write-Output "LIVE_ROUTING_RUN=$run SUITE=$Suite"
 try {
   docker info --format '{{.ServerVersion}}'
   if ($LASTEXITCODE -ne 0) { throw 'Docker is unavailable.' }

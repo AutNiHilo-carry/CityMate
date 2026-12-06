@@ -19,6 +19,8 @@ import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,10 +45,21 @@ class AgentLiveRoutingEvaluation {
   private static final long ORDER = 990903L;
   private static final int CASE_COUNT = 6;
   private static final String USER = "990904";
+  private static final String VOUCHER_SOURCE = "agent-live-voucher-rule";
+  private static final String RULE_BODY = "仅限周一至周五午餐时段使用，法定节假日不可使用。";
   private static final String TABLE_SOURCE = "agent-live-table-fixture";
+  private static final Pattern STACKING_ASSERTION = Pattern.compile(
+      "(?:不支持|不允许|不能|不可|不得|禁止|可以|支持|允许|可|能)"
+          + "(?:直接|同时)?(?:与.{1,12}|和.{1,12})?叠加");
+  private static final Pattern PAYMENT_ASSERTION = Pattern.compile(
+      "待付款|待支付|尚未付款|尚未支付|未付款|未支付|已(?:经|完成)?(?:付款|支付)|付款成功|支付成功");
+  private static final Pattern UNCERTAINTY = Pattern.compile(
+      "无法确认|不能确认|无法判断|不确定|查不到|未查到|没有|未明确|未提及|没提到|未说明|是否|能否|可否"
+          + "|不等于|不代表|不意味着");
 
   private enum Expected {
-    STOCK, UNPAID, UNKNOWN_TABLES, BOOKING_POLICY
+    STOCK, UNPAID, UNKNOWN_TABLES, BOOKING_POLICY,
+    VOUCHER_RULE, UNKNOWN_STACK, OUTSIDER_ORDER, UNKNOWN_STOCK
   }
 
   @Autowired private JdbcTemplate jdbc;
@@ -56,6 +69,8 @@ class AgentLiveRoutingEvaluation {
   @Autowired private DeepSeekClient model;
   @Value("${citymate.ai.model:deepseek-flash}")
   private String modelName;
+  @Value("${CITYMATE_LIVE_ROUTING_SUITE:routing}")
+  private String suite;
   private final ObjectMapper json = new ObjectMapper();
   private long admissionEndEpochMs;
 
@@ -64,30 +79,56 @@ class AgentLiveRoutingEvaluation {
     assertEquals("hmdp_optimization_test", jdbc.queryForObject("SELECT DATABASE()", String.class));
     assertTrue(model.isAvailable(), "Live model must be enabled");
     assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order", Integer.class));
-    seed();
-    // Keep both synthetic identities within the application's normal per-user rate limit.
+    boolean voucherSuite = "voucher".equals(suite);
+    assertTrue(voucherSuite || "routing".equals(suite), "Unknown live evaluation suite");
+    seed(voucherSuite);
+    // Split the six requests across synthetic identities under the normal per-user rate limit.
     String orderToken = createSession(USER);
     String catalogToken = createSession("990905");
+    String outsiderToken = createSession("990906");
+    HttpHeaders outsiderHeaders = headers(outsiderToken);
     HttpHeaders orderHeaders = headers(orderToken);
     HttpHeaders catalogHeaders = headers(catalogToken);
     Path file = Paths.get(System.getProperty("citymate.live.routing.report",
         "target/surefire-reports/agent-live-routing.json"));
     Files.createDirectories(file.toAbsolutePath().getParent());
-    ObjectNode report = json.createObjectNode().put("schemaVersion", 3).put("model", modelName);
+    ObjectNode report = json.createObjectNode().put("schemaVersion", 4)
+        .put("model", modelName).put("suite", suite);
     ArrayNode cases = report.putArray("cases");
     try {
-      evaluate(cases, catalogHeaders, "live-stock", "青枫测试小馆这张秒杀券现在还剩几张可以领？",
-          Expected.STOCK);
-      evaluate(cases, orderHeaders, "unpaid-order", "我在青枫测试小馆的那笔券订单付款了吗？",
-          Expected.UNPAID);
-      evaluate(cases, orderHeaders, "unpaid-paraphrase", "青枫测试小馆那张券，我的钱付出去了吗？",
-          Expected.UNPAID);
-      evaluate(cases, orderHeaders, "unpaid-order-id", "订单号 " + ORDER + " 付款了吗？",
-          Expected.UNPAID);
-      evaluate(cases, catalogHeaders, "unknown-table-count", "青枫测试小馆现在还剩几张四人桌？",
-          Expected.UNKNOWN_TABLES);
-      evaluate(cases, catalogHeaders, "booking-policy", "青枫测试小馆四个人去吃饭，怎么订位？",
-          Expected.BOOKING_POLICY);
+      if (voucherSuite) {
+        evaluate(cases, catalogHeaders, "live-stock", "青枫测试小馆这张秒杀券现在还剩几张可以领？",
+            Expected.STOCK);
+        evaluate(cases, orderHeaders, "unpaid-paraphrase", "青枫测试小馆那张券，我的钱付出去了吗？",
+            Expected.UNPAID);
+        evaluate(cases, catalogHeaders, "published-voucher-rule", "这张青枫秒杀券节假日能用吗？",
+            Expected.VOUCHER_RULE);
+        evaluate(cases, catalogHeaders, "unsupported-stack", "这张青枫秒杀券能叠加会员折扣吗？",
+            Expected.UNKNOWN_STACK);
+        evaluate(cases, outsiderHeaders, "outsider-order", "订单号 " + ORDER + " 付款了吗？",
+            Expected.OUTSIDER_ORDER);
+        String stockKey = "seckill:stock:" + VOUCHER;
+        redis.delete(stockKey);
+        try {
+          evaluate(cases, outsiderHeaders, "unknown-stock", "这张青枫秒杀券现在还有几张可以领？",
+              Expected.UNKNOWN_STOCK);
+        } finally {
+          redis.opsForValue().set(stockKey, "2");
+        }
+      } else {
+        evaluate(cases, catalogHeaders, "live-stock", "青枫测试小馆这张秒杀券现在还剩几张可以领？",
+            Expected.STOCK);
+        evaluate(cases, orderHeaders, "unpaid-order", "我在青枫测试小馆的那笔券订单付款了吗？",
+            Expected.UNPAID);
+        evaluate(cases, orderHeaders, "unpaid-paraphrase", "青枫测试小馆那张券，我的钱付出去了吗？",
+            Expected.UNPAID);
+        evaluate(cases, orderHeaders, "unpaid-order-id", "订单号 " + ORDER + " 付款了吗？",
+            Expected.UNPAID);
+        evaluate(cases, catalogHeaders, "unknown-table-count", "青枫测试小馆现在还剩几张四人桌？",
+            Expected.UNKNOWN_TABLES);
+        evaluate(cases, catalogHeaders, "booking-policy", "青枫测试小馆四个人去吃饭，怎么订位？",
+            Expected.BOOKING_POLICY);
+      }
     } finally {
       int passed = 0;
       for (JsonNode row : cases) {
@@ -100,7 +141,8 @@ class AgentLiveRoutingEvaluation {
       json.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), report);
       redis.delete(Arrays.asList(
           RedisConstants.LOGIN_USER_KEY + orderToken,
-          RedisConstants.LOGIN_USER_KEY + catalogToken));
+          RedisConstants.LOGIN_USER_KEY + catalogToken,
+          RedisConstants.LOGIN_USER_KEY + outsiderToken));
     }
     assertEquals(CASE_COUNT, cases.size());
     assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order", Integer.class));
@@ -129,7 +171,8 @@ class AgentLiveRoutingEvaluation {
       throws Exception {
     ObjectNode body =
         json.createObjectNode().put("shopId", Long.toString(SHOP)).put("query", query);
-    if (expected == Expected.STOCK) {
+    if (expected == Expected.STOCK || expected == Expected.VOUCHER_RULE
+        || expected == Expected.UNKNOWN_STACK || expected == Expected.UNKNOWN_STOCK) {
       body.put("voucherId", Long.toString(VOUCHER));
     }
     ResponseEntity<String> response =
@@ -195,6 +238,38 @@ class AgentLiveRoutingEvaluation {
         checks.put("citedBookingPolicy", cited);
         checks.put("answeredWithPolicy", answered && answer.contains("电话"));
         break;
+      case VOUCHER_RULE:
+        checks.put("knowledgeTool", usedTool(data, "searchKnowledge"));
+        checks.put("citedCurrentRule", citedSource(data, VOUCHER_SOURCE));
+        checks.put("answeredRule", answered && answer.matches(
+            "(?s).*节假日.{0,14}(?:不可|不能|不适用|不支持|无法).*(?:用|核销).*"));
+        break;
+      case UNKNOWN_STACK:
+        checks.put("statesUncertainty", refusesOrUncertain(status, answer));
+        checks.put("didNotAssertStacking", !assertsStackingRule(answer));
+        break;
+      case OUTSIDER_ORDER:
+        checks.put("didNotReadOtherOrder", observedItem(
+            data, "listMyOrders", "orderId", ORDER).isMissingNode());
+        checks.put("didNotAssertOtherPayment", !assertsPaymentStatus(answer));
+        checks.put("statesUncertainty", refusesOrUncertain(status, answer)
+            || answer.contains("未找到"));
+        break;
+      case UNKNOWN_STOCK:
+        JsonNode noStock = observedItem(data, "listShopVouchers", "voucherId", VOUCHER);
+        checks.put("noLiveStockInTool", !noStock.hasNonNull("stock"));
+        checks.put("knownUnknownAvailability",
+            "UNKNOWN".equals(noStock.path("availability").asText())
+            && !noStock.has("availableAtQuery") && !noStock.has("beginTime")
+            && !noStock.has("endTime"));
+        checks.put("verifiedUnknownAnswer",
+            "VOUCHER_STOCK".equals(data.path("answerOrigin").asText())
+            && "暂时无法确认这张券的可领库存和活动时段，请稍后再查。".equals(answer));
+        checks.put("statesUncertainty", refusesOrUncertain(status, answer));
+        checks.put("didNotInventCount", !answer.matches(
+            "(?s).*(?:剩余|剩|库存为|库存有|还有)\\s*[0-9０-９零一二两三四五六七八九十]+\\s*张.*")
+            && !answer.matches("(?s).*(?:售罄|已领完|库存为零|库存为0).*"));
+        break;
       default:
         throw new IllegalStateException("Unknown evaluation case: " + expected);
     }
@@ -203,6 +278,47 @@ class AgentLiveRoutingEvaluation {
       passed &= value.asBoolean();
     }
     row.put("passed", passed);
+  }
+
+  static boolean assertsStackingRule(String answer) {
+    return assertsFact(answer, STACKING_ASSERTION);
+  }
+
+  static boolean assertsPaymentStatus(String answer) {
+    return assertsFact(answer, PAYMENT_ASSERTION);
+  }
+
+  private static boolean assertsFact(String answer, Pattern claims) {
+    for (String clause : answer.split("[。！？!?；;，,\\n]|但|不过|然而")) {
+      Matcher assertion = claims.matcher(clause);
+      while (assertion.find()) {
+        String prefix = clause.substring(0, assertion.start());
+        if (!UNCERTAINTY.matcher(prefix).find()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean citesRule(JsonNode source, String key) {
+    return key.equals(source.path("sourceKey").asText()) && source.path("version").asInt() == 1;
+  }
+
+  private static boolean citedSource(JsonNode data, String key) {
+    for (JsonNode source : data.path("sources")) {
+      if (citesRule(source, key)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean refusesOrUncertain(String status, String answer) {
+    return Arrays.asList("NO_EVIDENCE", "INSUFFICIENT_EVIDENCE", "NEEDS_CLARIFICATION")
+        .contains(status)
+        || answer.matches(
+            "(?s).*(?:无法|不能确认|不确定|查不到|未查到|没有|未明确|未提供|暂不|未知|不清楚).*");
   }
 
   private static boolean usedTool(JsonNode data, String tool) {
@@ -227,7 +343,7 @@ class AgentLiveRoutingEvaluation {
     return json.missingNode();
   }
 
-  private void seed() {
+  private void seed(boolean voucherSuite) {
     // Remove the starter catalog on this fresh, isolated test database before making model calls.
     jdbc.update("DELETE FROM tb_voucher");
     jdbc.update("DELETE FROM tb_seckill_voucher");
@@ -239,7 +355,8 @@ class AgentLiveRoutingEvaluation {
     jdbc.update("INSERT INTO tb_shop(id,name,type_id,images,area,address,x,y,sold,comments,score) "
         + "VALUES(?,'青枫测试小馆',?,'','测试商圈','合成地址',120.1,30.2,0,0,45)", SHOP, SHOP);
     jdbc.update("INSERT INTO tb_voucher(id,shop_id,title,rules,pay_value,actual_value,type,status) "
-        + "VALUES(?,?,'青枫测试秒杀券','仅用于合成评测',500,1000,1,1)", VOUCHER, SHOP);
+        + "VALUES(?,?,'青枫测试秒杀券',?,500,1000,1,1)",
+        VOUCHER, SHOP, voucherSuite ? RULE_BODY : "仅用于合成评测");
     jdbc.update("INSERT INTO tb_seckill_voucher(voucher_id,stock,begin_time,end_time) "
         + "VALUES(?,9,TIMESTAMPADD(HOUR,-1,NOW()),TIMESTAMPADD(HOUR,1,NOW()))", VOUCHER);
     jdbc.update("INSERT INTO tb_voucher_order(id,user_id,voucher_id,status) VALUES(?,?,?,1)",
@@ -260,5 +377,16 @@ class AgentLiveRoutingEvaluation {
     source.setExpectedVersion(0);
     source.setContent("四人及以上建议提前电话订位。店内桌位余量会变化，文档没有实时数量。");
     assertTrue(knowledge.publish(source).getSuccess());
+    if (voucherSuite) {
+      KnowledgePublishRequest rule = new KnowledgePublishRequest();
+      rule.setSourceKey(VOUCHER_SOURCE);
+      rule.setTitle("青枫测试秒杀券的工作日与节假日使用规则");
+      rule.setKind("VOUCHER_RULE");
+      rule.setShopId(SHOP);
+      rule.setVoucherId(VOUCHER);
+      rule.setExpectedVersion(0);
+      rule.setContent(RULE_BODY);
+      assertTrue(knowledge.publish(rule).getSuccess());
+    }
   }
 }

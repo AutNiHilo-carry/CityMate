@@ -167,6 +167,16 @@ python scripts/evaluate-embedding.py --hybrid --business --bm25-report target/su
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-agent-routing-live.ps1
 ```
 
+加上 `-Suite voucher` 可单独验收六道优惠券问题，覆盖已知和未知的库存、本人付款、跨账号查单、带引用的券规则，以及资料未说明的叠加条件。两个套件在各自的隔离库中执行。优惠券套件还核对未知库存的工具结果不携带活动时段，也不把未知状态当成活动不可参与。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-agent-routing-live.ps1 -Suite voucher
+```
+
+店铺订位方式可以直接引用当前有效的本店说明。服务端只引用符合问法的电话订位原句，并在返回前复查来源版本。包含实时余量的问题继续走已有证据检查。订位修复后的原套件复验为 6/6，报告位于本地 `target/agent-live-routing/c9c8c7a622924fc5af7d88e267f8a4ab/result.json`。
+
+明确指定优惠券且只问剩余数量时，服务端直接使用实时工具查到的数量。库存状态为 `UNKNOWN` 时，答复说明库存与活动时段暂时无法确认。最终优惠券套件为 6/6，报告位于本地 `target/agent-live-routing/1e64154c08b843a986e58e03b3ffa620/result.json`。订位与库存改动的隔离后端回归为 306 项通过，最后的判分措辞调整另有 3 项专项单测通过。
+
 使用仓库脚本完成第三轮复跑，报告位于 `target/agent-live-routing/345b419492a24ba6ab5f900d485c1523/result.json`。库存与桌位结果符合预期。支付题触发本人订单和优惠券工具，但证据审核返回 `ANSWER_SUPPORT_UNVERIFIED`，用户收到暂时无法核对的提示。脚本的成功退出表示流程完成、结果已保存，三道回答需逐条核查。
 
 ## 2026-12-04 真实模型逐题判定

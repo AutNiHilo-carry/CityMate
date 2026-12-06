@@ -138,6 +138,138 @@ class ReadOnlyAgentServiceTest {
   }
 
   @Test
+  void scopedStockQuestionWithUnknownSnapshotUsesVerifiedAnswerWithoutModelReview()
+      throws Exception {
+    request.setShopId(2L);
+    request.setVoucherId(9L);
+    request.setQuery("这张青枫秒杀券现在还有几张可以领？");
+    when(tools.supports("listShopVouchers")).thenReturn(true);
+    when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong()))
+        .thenReturn(voucherSnapshot("UNKNOWN"));
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(calls("voucher", "listShopVouchers", "{}"));
+
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("ANSWERED", result.get("status"));
+    assertEquals("VOUCHER_STOCK", result.get("answerOrigin"));
+    assertEquals("暂时无法确认这张券的可领库存和活动时段，请稍后再查。", result.get("answer"));
+    assertEquals(1, ((List<?>) result.get("observations")).size());
+    verify(model, times(1)).toolTurn(anyList(), anyList(), anyInt());
+    verify(model, never()).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void scopedStockQuestionReturnsVerifiedCountWithoutModelReview() throws Exception {
+    request.setShopId(2L);
+    request.setVoucherId(9L);
+    request.setQuery("青枫小馆这张秒杀券现在还剩几张可以领？");
+    when(tools.supports("listShopVouchers")).thenReturn(true);
+    when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong()))
+        .thenReturn(voucherSnapshot("AVAILABLE"));
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(calls("voucher", "listShopVouchers", "{}"));
+
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("VOUCHER_STOCK", result.get("answerOrigin"));
+    assertEquals("查询时，这张券显示还剩 2 张。能否领到以实际领取结果为准。", result.get("answer"));
+    verify(model, never()).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void activeScopeShortcutDoesNotReplaceMixedQuestionsOrKnownInactiveState() throws Exception {
+    request.setShopId(2L);
+    request.setVoucherId(9L);
+    when(tools.supports("listShopVouchers")).thenReturn(true);
+    when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong()))
+        .thenReturn(voucherSnapshot("UNKNOWN"), voucherSnapshot("INACTIVE"));
+    JsonNode call = calls("voucher", "listShopVouchers", "{}");
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(call, end(false, "请查看券规则。", "[]"),
+            call, end(false, "活动当前不可参与。", "[]"));
+    when(model.completeBounded(anyString(), anyString(), anyInt()))
+        .thenReturn("{\"supported\":false}");
+    request.setQuery("这张券还剩几张，节假日也能用吗？");
+    assertEquals("INSUFFICIENT_EVIDENCE", status());
+    request.setQuery("这张券还剩几张？");
+    assertEquals("INSUFFICIENT_EVIDENCE", status());
+    verify(model, times(2)).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  private Map<String, Object> voucherSnapshot(String availability) {
+    Map<String, Object> voucher = new LinkedHashMap<>();
+    voucher.put("voucherId", "9");
+    voucher.put("shopId", "2");
+    voucher.put("availability", availability);
+    if ("AVAILABLE".equals(availability)) {
+      voucher.put("stock", 2);
+    }
+    Map<String, Object> found = new LinkedHashMap<>();
+    found.put("status", "OK");
+    found.put("data", Collections.singletonMap("items", Collections.singletonList(voucher)));
+    return found;
+  }
+
+  @Test
+  void bookingHowToQuotesCurrentShopPolicyWithoutAskingTheModelToReview() throws Exception {
+    request.setShopId(2L);
+    request.setQuery("四个人去吃饭，怎么订位？");
+    bookingSearch("2");
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(calls("booking", "searchKnowledge", "{}"));
+
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("ANSWERED", result.get("status"));
+    assertEquals("BOOKING_POLICY", result.get("answerOrigin"));
+    assertEquals("店铺订位说明：“四人及以上建议提前电话订位。”", result.get("answer"));
+    assertEquals(1, ((List<?>) result.get("sources")).size());
+    verify(tools).sourcesCurrent(anyList(), anyLong());
+    verify(model, never()).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void bookingHowToCannotQuoteAnExpiredPolicy() throws Exception {
+    request.setShopId(2L);
+    request.setQuery("怎么订位？");
+    bookingSearch("2");
+    when(tools.sourcesCurrent(anyList(), anyLong())).thenReturn(false);
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(calls("booking", "searchKnowledge", "{}"));
+
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("STALE_EVIDENCE", result.get("status"));
+    assertTrue(((List<?>) result.get("sources")).isEmpty());
+    assertFalse(result.get("answer").toString().contains("电话订位"));
+  }
+
+  @Test
+  void bookingQuoteDoesNotReplaceLiveTableQuestionsOrCiteAnotherShop() throws Exception {
+    request.setShopId(2L);
+    bookingSearch("2");
+    JsonNode call = calls("booking", "searchKnowledge", "{}");
+    JsonNode clarify = end(true, "暂时无法确认。", "[]");
+    when(model.toolTurn(anyList(), anyList(), anyInt())).thenReturn(call, clarify, call, clarify);
+    request.setQuery("现在还有空位吗，怎么订位？");
+    assertEquals("NEEDS_CLARIFICATION", status());
+    bookingSearch("3");
+    request.setQuery("怎么订位？");
+    assertEquals("NEEDS_CLARIFICATION", status());
+    verify(tools, never()).sourcesCurrent(anyList(), anyLong());
+  }
+
+  private void bookingSearch(String shopId) {
+    Map<String, Object> source = new LinkedHashMap<>();
+    source.put("kind", "SHOP_SERVICE");
+    source.put("shopId", shopId);
+    source.put("sourceKey", "display-booking");
+    source.put("version", 1);
+    source.put("text", "四人及以上建议提前电话订位。店内桌位余量会变化，文档没有实时数量。");
+    Map<String, Object> found = new LinkedHashMap<>();
+    found.put("status", "OK");
+    found.put("data", Collections.singletonMap("evidence", Collections.singletonList(source)));
+    when(tools.execute(eq("searchKnowledge"), anyMap(), any(), anyLong())).thenReturn(found);
+  }
+
+  @Test
   void toolOnlyAnswerDoesNotCheckUnusedKnowledgeVersion() throws Exception {
     reviewShopResult();
     Map<String, Object> source = Collections.singletonMap("text", "Old booking rules");

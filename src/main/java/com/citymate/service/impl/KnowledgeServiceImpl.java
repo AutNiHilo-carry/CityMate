@@ -252,6 +252,9 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     result.put("version", chunk.getVersion());
     result.put("title", chunk.getTitle());
     result.put("kind", chunk.getKind());
+    if (chunk.getShopId() != null) {
+      result.put("shopId", chunk.getShopId().toString());
+    }
     result.put("text", chunk.getContent());
     result.put(
         "sourceUrl",

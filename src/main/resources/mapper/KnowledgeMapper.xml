@@ -55,16 +55,30 @@
         LIMIT #{limit}
     </select>
     <select id="selectMatchingCandidates" resultMap="KnowledgeChunkMap" timeout="3">
+        WITH scored AS (
         SELECT c.id,c.source_key,c.version,c.chunk_no,c.content,r.title,r.kind,r.shop_id,r.voucher_id,r.valid_from,r.valid_until,
+        r.rule_fingerprint,
         <foreach collection="terms" index="term" item="weight" separator=" + ">
             IF(LOCATE(#{term},LOWER(CONCAT(r.title,' ',c.content)))&gt;0,#{weight},0)
         </foreach>
         AS lexical_overlap
         <include refid="currentChunks"/>
         HAVING lexical_overlap &gt; 0
+        ), representatives AS (
+            SELECT scored.*,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY kind,shop_id,voucher_id,rule_fingerprint,
+                                    SHA2(title,256),SHA2(content,256)
+                       ORDER BY source_key,chunk_no
+                   ) AS copy_rank
+            FROM scored
+        )
+        SELECT id,source_key,version,chunk_no,content,title,kind,shop_id,voucher_id,valid_from,valid_until
+        FROM representatives
+        WHERE copy_rank=1
         ORDER BY lexical_overlap DESC,
-                 CASE r.kind WHEN 'VOUCHER_RULE' THEN 0 WHEN 'SHOP_SERVICE' THEN 1 ELSE 2 END,
-                 c.source_key,c.chunk_no
+                 CASE kind WHEN 'VOUCHER_RULE' THEN 0 WHEN 'SHOP_SERVICE' THEN 1 ELSE 2 END,
+                 source_key,chunk_no
         LIMIT #{limit}
     </select>
     <select id="recheckCurrentChunks" resultMap="KnowledgeChunkMap">

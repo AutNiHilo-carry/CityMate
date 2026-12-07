@@ -8,7 +8,12 @@ local function read(stockKey, activityKey)
   local state = redis.call('HGET', activityKey, 'state')
   if state == 'PREPARING' or state == 'INITIAL_PREPARING' or state == 'PAUSED' then return {-1} end
   if state ~= 'ACTIVE' or redis.call('TYPE', stockKey).ok ~= 'string' then return {} end
-  local stock = tonumber(redis.call('GET', stockKey))
+  local rawStock = redis.call('GET', stockKey)
+  if rawStock ~= '0' and (not string.match(rawStock, '^[1-9]%d*$')
+      or #rawStock > 10 or (#rawStock == 10 and rawStock > '2147483647')) then
+    return {}
+  end
+  local stock = tonumber(rawStock)
   local starts = tonumber(redis.call('HGET', activityKey, 'begin'))
   local ends = tonumber(redis.call('HGET', activityKey, 'end'))
   if not stock or stock < 0 or stock % 1 ~= 0 or not starts or not ends then return {} end

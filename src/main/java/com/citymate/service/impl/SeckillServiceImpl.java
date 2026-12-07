@@ -782,19 +782,31 @@ public class SeckillServiceImpl implements ISeckillService {
       return;
     }
     preDeductionCursors.put(voucherId, page.get(0).toString());
-    for (int i = 1; i < page.size(); i += 2) {
+    for (int i = 1; i < page.size(); i += 3) {
       String user = page.get(i).toString();
       long orderId = Long.parseLong(page.get(i + 1).toString());
-      if (Long.valueOf(0).equals(readTrackedStreamWork(orderId))
+      boolean missingTracking = "missing".equals(page.get(i + 2));
+      if (canInspectOrphan(orderId, missingTracking)
           && seckillReservationMapper.selectReservation(orderId) == null
           && voucherOrderMapper.selectById(orderId) == null
           && !seckillReservationMapper.hasActiveDelivery(orderId)
           && Long.toString(orderId).equals(redis.opsForHash().get(ownersKey, user))
-          && Long.valueOf(0).equals(readTrackedStreamWork(orderId))) {
+          && canInspectOrphan(orderId, missingTracking)) {
         metrics.counter("hmdp.seckill.orphan.pre.deductions").increment();
-        log.warn("发现疑似秒杀孤立预扣，库存未变更 voucherId={} orderId={}", voucherId, orderId);
+        log.warn(
+            "发现疑似秒杀孤立预扣，库存未变更 voucherId={} orderId={} missingTracking={}",
+            voucherId, orderId, missingTracking);
       }
     }
+  }
+
+  private boolean canInspectOrphan(long orderId, boolean missingTracking) {
+    if (!missingTracking) {
+      return Long.valueOf(0).equals(readTrackedStreamWork(orderId));
+    }
+    // Without the per-request Stream IDs, only a known idle group can rule out in-flight work.
+    return Boolean.FALSE.equals(redis.hasKey("seckill:request:" + orderId))
+        && !hasGroupStreamWork();
   }
 
   private void rebuildBuyerIndex(long voucherId) {

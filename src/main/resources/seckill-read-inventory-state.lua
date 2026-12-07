@@ -11,5 +11,9 @@ local stockType = redis.call('TYPE', KEYS[1]).ok
 if stockType == 'none' then return {'stock_missing'} end
 if stockType ~= 'string' then return {'stock_invalid'} end
 local stock = redis.call('GET', KEYS[1])
-if not string.match(stock, '^%d+$') then return {'stock_invalid', stock} end
+-- Stock is a non-negative MySQL INT in the same decimal format used by Redis DECR.
+if stock ~= '0' and (not string.match(stock, '^[1-9]%d*$')
+    or #stock > 10 or (#stock == 10 and stock > '2147483647')) then
+  return {'stock_invalid', stock}
+end
 return {'valid', stock}

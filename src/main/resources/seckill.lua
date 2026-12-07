@@ -12,7 +12,12 @@ for i=1,6 do
   local t=redis.call('TYPE',KEYS[i]).ok
   if t~='none' and t~=types[i] then return 4 end
 end
-local stock=tonumber(redis.call('GET',KEYS[1]))
+local rawStock=redis.call('GET',KEYS[1])
+if rawStock and rawStock~='0' and (not string.match(rawStock,'^[1-9]%d*$')
+    or #rawStock>10 or (#rawStock==10 and rawStock>'2147483647')) then
+  return 4
+end
+local stock=tonumber(rawStock)
 local start=tonumber(redis.call('HGET',KEYS[4],'begin'))
 local finish=tonumber(redis.call('HGET',KEYS[4],'end'))
 if not stock or not start or not finish or redis.call('HGET',KEYS[4],'state')~='ACTIVE' then return 3 end

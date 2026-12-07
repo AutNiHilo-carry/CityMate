@@ -70,6 +70,18 @@
         VALUES(#{claimId},#{userId},#{orderId})
     </insert>
 
+    <select id="selectSeckillClaimOrder" resultType="Long">
+        SELECT order_id FROM tb_seckill_claim_receipt
+        WHERE claim_id=#{claimId} AND user_id=#{userId}
+        <if test="voucherId != null">AND voucher_id=#{voucherId}</if>
+    </select>
+
+    <insert id="insertSeckillClaimReceipt">
+        INSERT INTO tb_seckill_claim_receipt(claim_id,user_id,voucher_id,order_id)
+        VALUES(#{claimId},#{userId},#{voucherId},#{orderId})
+        ON DUPLICATE KEY UPDATE order_id=tb_seckill_claim_receipt.order_id
+    </insert>
+
     <insert id="insertEventHistory">
         INSERT IGNORE INTO tb_order_event_history(event_id,order_id,event_type,occurred_at)
         VALUES(#{eventId},#{orderId},#{eventType},#{occurredAt})

@@ -1,6 +1,7 @@
 package com.citymate.controller;
 
 import com.citymate.dto.Result;
+import com.citymate.enums.VoucherType;
 import com.citymate.service.IVoucherBrowseService;
 import com.citymate.service.IVoucherOrderService;
 import java.util.Collections;
@@ -56,6 +57,11 @@ public class AssistantClaimController {
         && orders.canRetryClaim(
             claimId, voucherId, (Integer) details.get("type"),
             (String) details.get("termsFingerprint"));
+    if (Boolean.TRUE.equals(result.getSuccess()) && !available(details)
+        && Integer.valueOf(VoucherType.SECKILL.getCode()).equals(details.get("type"))) {
+      retryable = orders.canRecoverSeckillClaim(
+          claimId, voucherId, (String) details.get("termsFingerprint"));
+    }
     return Result.ok(Collections.singletonMap("retryable", retryable));
   }
 

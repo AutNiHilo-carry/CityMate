@@ -42,6 +42,14 @@ public interface VoucherOrderMapper extends BaseMapper<VoucherOrder> {
   int insertOrdinaryClaimReceipt(
       @Param("claimId") long claimId, @Param("userId") long userId, @Param("orderId") long orderId);
 
+  Long selectSeckillClaimOrder(
+      @Param("claimId") long claimId, @Param("userId") long userId,
+      @Param("voucherId") Long voucherId);
+
+  int insertSeckillClaimReceipt(
+      @Param("claimId") long claimId, @Param("userId") long userId,
+      @Param("voucherId") long voucherId, @Param("orderId") long orderId);
+
   int insertEventHistory(
       @Param("eventId") Long eventId,
       @Param("orderId") Long orderId,

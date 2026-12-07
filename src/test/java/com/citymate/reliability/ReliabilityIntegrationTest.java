@@ -17,6 +17,7 @@ import com.citymate.dto.UserDTO;
 import com.citymate.entity.Blog;
 import com.citymate.entity.Shop;
 import com.citymate.entity.VoucherOrder;
+import com.citymate.enums.VoucherType;
 import com.citymate.service.IBlogService;
 import com.citymate.service.IFollowService;
 import com.citymate.service.IShopService;
@@ -128,6 +129,7 @@ class ReliabilityIntegrationTest {
     http.getRestTemplate().setRequestFactory(factory);
     jdbc.update("DELETE FROM tb_business_outbox");
     jdbc.update("DELETE FROM tb_seckill_dead_letter");
+    jdbc.update("DELETE FROM tb_seckill_claim_receipt WHERE voucher_id IN (?,?)", SKU, OTHER);
     jdbc.update("DELETE FROM tb_seckill_reservation WHERE voucher_id IN (?,?)", SKU, OTHER);
     jdbc.update("DELETE FROM tb_voucher_order WHERE voucher_id IN (?,?)", SKU, OTHER);
     jdbc.update("DELETE FROM tb_seckill_activity WHERE voucher_id IN (?,?)", SKU, OTHER);
@@ -699,11 +701,45 @@ class ReliabilityIntegrationTest {
     assertNotEquals(original, ticket);
     assertEquals(original, orders.seckillVoucher(SKU, ticket, null).getData());
     assertThrows(ResponseStatusException.class, () -> orders.seckillVoucher(SKU, ticket, null));
+    redis.delete(Arrays.asList(
+        "assistant:claim:" + ticket, "assistant:claim-result:24001:1:" + ticket,
+        "assistant:seckill-claim-pending:24001:" + ticket));
     String path = "/voucher-order/requests/" + ticket + "?claim=true";
     Map<?, ?> receipt = queryClaimAs(path, 24001);
     assertEquals(Boolean.TRUE, receipt.get("success"));
     assertEquals(Long.toString(original), ((Map<?, ?>) receipt.get("data")).get("order_id"));
     assertEquals(Boolean.FALSE, queryClaimAs(path, 24002).get("success"));
+    assertEquals(original, jdbc.queryForObject(
+        "SELECT order_id FROM tb_seckill_claim_receipt WHERE claim_id=?", Long.class, ticket));
+    assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
+    assertEquals(1L, redis.opsForStream().size("stream.orders"));
+  }
+
+  @Test
+  void duplicateSeckillReceiptCanRetryAfterDatabaseFailureWhileActivityIsSoldOut() {
+    user(24001);
+    String terms = checkoutTerms(SKU);
+    long ticket = Long.parseLong(orders.issueClaimTicket(SKU, 1, terms));
+    long original = ((Number) orders.seckillVoucher(SKU).getData()).longValue();
+    jdbc.execute(
+        "CREATE TRIGGER reject_seckill_receipt BEFORE INSERT ON tb_seckill_claim_receipt "
+            + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='receipt write unavailable'");
+    try {
+      assertThrows(DataAccessException.class, () -> orders.seckillVoucher(SKU, ticket, terms));
+      assertEquals(ticket, orders.resolveClaimOrderId(ticket, VoucherType.SECKILL));
+      assertEquals(0, jdbc.queryForObject(
+          "SELECT COUNT(*) FROM tb_seckill_claim_receipt WHERE claim_id=?", Integer.class, ticket));
+    } finally {
+      jdbc.execute("DROP TRIGGER IF EXISTS reject_seckill_receipt");
+    }
+
+    String retry = "/assistant/claim-retry?shopId=1&voucherId=" + SKU + "&claimId=" + ticket;
+    assertEquals(
+        Boolean.TRUE, ((Map<?, ?>) queryClaimAs(retry, 24001).get("data")).get("retryable"));
+    assertEquals(
+        Boolean.FALSE, ((Map<?, ?>) queryClaimAs(retry, 24002).get("data")).get("retryable"));
+    assertEquals(original, orders.seckillVoucher(SKU, ticket, terms).getData());
+    assertFalse(orders.canRetryClaim(ticket, SKU, 1, terms));
     assertEquals("0", redis.opsForValue().get("seckill:stock:" + SKU));
     assertEquals(1L, redis.opsForStream().size("stream.orders"));
   }

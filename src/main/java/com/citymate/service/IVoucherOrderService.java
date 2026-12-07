@@ -28,6 +28,8 @@ public interface IVoucherOrderService extends IService<VoucherOrder> {
 
   boolean canRetryClaim(long claimId, long voucherId, int type, String termsFingerprint);
 
+  boolean canRecoverSeckillClaim(long claimId, long voucherId, String termsFingerprint);
+
   Long resolveClaimOrderId(Long claimId, VoucherType type);
 
   Result queryMyOrder(Long orderId);

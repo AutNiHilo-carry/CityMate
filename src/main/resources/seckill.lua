@@ -1,11 +1,13 @@
 -- All accessed keys are explicit. This deployment uses a single Redis instance.
 -- KEYS: stock, buyers(set), stream, activity(hash), user->order(hash), request(hash),
--- optional claim result and ticket.
+-- optional duplicate confirmation awaiting a durable receipt, and its ticket.
 -- ARGV: voucher ID, user ID, order ID, optional ticket owner prefix and terms fingerprint.
 if KEYS[8] then
   local ticket=redis.call('GET',KEYS[8])
   if not ticket or string.sub(ticket,1,#ARGV[4])~=ARGV[4] then return 5 end
   if ticket~=ARGV[4]..ARGV[5] then return 6 end
+  -- A retry after the receipt write failed must keep the original result, even after release.
+  if redis.call('EXISTS',KEYS[7])==1 then return 2 end
 end
 local types={'string','set','stream','hash','hash','hash'}
 for i=1,6 do
@@ -28,9 +30,10 @@ if now<start or now>finish then return 3 end
 if redis.call('SISMEMBER',KEYS[2],ARGV[2])==1 then
   if KEYS[7] then
     local original=redis.call('HGET',KEYS[5],ARGV[2])
-    if original then redis.call('SET',KEYS[7],original,'NX','EX',604800) end
+    local ttl=redis.call('PTTL',KEYS[8])
+    if original and ttl>0 then redis.call('SET',KEYS[7],original,'NX','PX',ttl) end
   end
-  if KEYS[8] then redis.call('DEL',KEYS[8]) end
+  -- Duplicate confirmations are finalized in MySQL. Keep the ticket available for retries.
   return 2
 end
 if stock<=0 then return 1 end

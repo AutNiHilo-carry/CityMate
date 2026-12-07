@@ -163,6 +163,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         && baseMapper.selectOrdinaryClaimOrder(claimId, userId) != null) {
       return false;
     }
+    if (VoucherType.SECKILL.matches(type)
+        && baseMapper.selectSeckillClaimOrder(claimId, userId, null) != null) {
+      return false;
+    }
     String ticket = stringRedisTemplate.opsForValue().get("assistant:claim:" + claimId);
     return (claimTicketOwner(voucherId, type) + termsFingerprint).equals(ticket);
   }
@@ -172,25 +176,53 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     return "assistant:claim-result:" + userId + ":" + type.getCode() + ":" + claimId;
   }
 
+  private String pendingSeckillClaimKey(long userId, long claimId) {
+    return "assistant:seckill-claim-pending:" + userId + ":" + claimId;
+  }
+
+  @Override
+  public boolean canRecoverSeckillClaim(long claimId, long voucherId, String termsFingerprint) {
+    long userId = UserHolder.getUser().getId();
+    return Boolean.TRUE.equals(stringRedisTemplate.hasKey(pendingSeckillClaimKey(userId, claimId)))
+        && canRetryClaim(claimId, voucherId, VoucherType.SECKILL.getCode(), termsFingerprint);
+  }
+
   @Override
   public Long resolveClaimOrderId(Long claimId, VoucherType type) {
-    if (type == VoucherType.ORDINARY) {
-      Long orderId = baseMapper.selectOrdinaryClaimOrder(claimId, UserHolder.getUser().getId());
-      if (orderId != null) {
-        return orderId;
-      }
+    long userId = UserHolder.getUser().getId();
+    Long orderId = type == VoucherType.ORDINARY
+        ? baseMapper.selectOrdinaryClaimOrder(claimId, userId)
+        : baseMapper.selectSeckillClaimOrder(claimId, userId, null);
+    if (orderId != null) {
+      return orderId;
     }
-    // Preserve receipt lookup for orders placed before ordinary receipts moved to MySQL.
+    // Keep older Redis receipts readable for the rest of their original TTL.
     String result = stringRedisTemplate.opsForValue().get(claimResultKey(claimId, type));
     return result == null ? claimId : Long.valueOf(result);
   }
 
-  private Result reusedSeckillOrder(Long claimId, long orderId) {
-    if (claimId != null) {
-      stringRedisTemplate.opsForValue().setIfAbsent(
-          claimResultKey(claimId, VoucherType.SECKILL), Long.toString(orderId), 7, TimeUnit.DAYS);
+  private Result reusedSeckillOrder(Long claimId, long userId, long voucherId, long orderId) {
+    if (claimId == null) {
+      return Result.ok(orderId);
     }
-    return Result.ok(orderId);
+    // A legacy buyer index can lack the order number. Preserve the fallback before writing SQL.
+    String key = pendingSeckillClaimKey(userId, claimId);
+    stringRedisTemplate.opsForValue()
+        .setIfAbsent(key, Long.toString(orderId), 10, TimeUnit.MINUTES);
+    String pending = stringRedisTemplate.opsForValue().get(key);
+    return persistSeckillClaimReceipt(
+        claimId, userId, voucherId, pending == null ? orderId : Long.parseLong(pending));
+  }
+
+  private Result persistSeckillClaimReceipt(
+      long claimId, long userId, long voucherId, long orderId) {
+    // The original request can still be in the Stream, so there is no order foreign key.
+    baseMapper.insertSeckillClaimReceipt(claimId, userId, voucherId, orderId);
+    Long recorded = baseMapper.selectSeckillClaimOrder(claimId, userId, voucherId);
+    if (recorded == null) {
+      throw invalidClaimTicket();
+    }
+    return Result.ok(recorded);
   }
 
   private String claimTicketOwner(long voucherId, int type) {
@@ -241,13 +273,16 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     if (voucherId == null || voucherId <= 0) {
       return Result.fail("秒杀券参数无效");
     }
+    Long userId = UserHolder.getUser().getId();
+    if (claimId != null && baseMapper.selectSeckillClaimOrder(claimId, userId, null) != null) {
+      throw invalidClaimTicket();
+    }
     String currentTerms = "";
     if (claimId != null || expectedTerms != null) {
       currentTerms =
           checkoutTermsFingerprint(
               seckillVoucherMapper.selectFrozenTerms(voucherId), expectedTerms);
     }
-    Long userId = UserHolder.getUser().getId();
     long orderId = claimId == null ? redisIdWorker.nextId("order") : claimId;
     List<String> keys =
         new ArrayList<>(
@@ -259,7 +294,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 "seckill:requests:" + voucherId,
                 "seckill:request:" + orderId));
     if (claimId != null) {
-      keys.add(claimResultKey(claimId, VoucherType.SECKILL));
+      keys.add(pendingSeckillClaimKey(userId, claimId));
       keys.add("assistant:claim:" + claimId);
     }
     long started = System.nanoTime();
@@ -312,9 +347,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
       // 2.1.不为0 ，代表没有购买资格
       if (admissionCode == 2) {
         if (claimId != null) {
-          Long resolved = resolveClaimOrderId(claimId, VoucherType.SECKILL);
-          if (!claimId.equals(resolved)) {
-            return Result.ok(resolved);
+          String pending =
+              stringRedisTemplate.opsForValue().get(pendingSeckillClaimKey(userId, claimId));
+          if (pending != null) {
+            return persistSeckillClaimReceipt(claimId, userId, voucherId, Long.parseLong(pending));
           }
         }
         Object original =
@@ -322,7 +358,8 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 .opsForHash()
                 .get("seckill:requests:" + voucherId, userId.toString());
         if (original != null) {
-          return reusedSeckillOrder(claimId, Long.parseLong(original.toString()));
+          return reusedSeckillOrder(
+              claimId, userId, voucherId, Long.parseLong(original.toString()));
         }
         VoucherOrder existing =
             query()
@@ -332,7 +369,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 .last("LIMIT 1")
                 .one();
         if (existing != null) {
-          return reusedSeckillOrder(claimId, existing.getId());
+          return reusedSeckillOrder(claimId, userId, voucherId, existing.getId());
         }
         return Result.fail("已有抢购资格，请查询处理状态");
       }

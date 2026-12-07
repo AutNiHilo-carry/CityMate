@@ -468,6 +468,10 @@ class AgentQueryIntegrationTest {
     assertEquals("NO_EVIDENCE", booking.path("status").asText());
     assertEquals("SCOPE_MISMATCH", booking.path("steps").get(0).path("status").asText());
 
+    JsonNode bookingAndAvailability = requestCouponToolForQuestion("怎么订位？现在还有空位吗？");
+    assertEquals("SCOPE_MISMATCH",
+        bookingAndAvailability.path("steps").get(0).path("status").asText());
+
     JsonNode combined = requestCouponToolForQuestion("这家店四人怎么订位，有优惠券吗？");
     assertEquals("OK", combined.path("steps").get(0).path("status").asText());
     assertEquals("listShopVouchers", combined.path("steps").get(0).path("tool").asText());

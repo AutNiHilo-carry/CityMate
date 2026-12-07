@@ -255,6 +255,9 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     if (chunk.getShopId() != null) {
       result.put("shopId", chunk.getShopId().toString());
     }
+    if (chunk.getVoucherId() != null) {
+      result.put("voucherId", chunk.getVoucherId().toString());
+    }
     result.put("text", chunk.getContent());
     result.put(
         "sourceUrl",

@@ -34,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ReadOnlyAgentServiceTest {
+  private static final String HOLIDAY_RULE = "仅限周一至周五午餐时段使用，法定节假日不可使用。";
   private final ObjectMapper json = new ObjectMapper();
   private DeepSeekClient model;
   private ReadOnlyAgentTools tools;
@@ -162,7 +163,7 @@ class ReadOnlyAgentServiceTest {
   void scopedStockQuestionReturnsVerifiedCountWithoutModelReview() throws Exception {
     request.setShopId(2L);
     request.setVoucherId(9L);
-    request.setQuery("青枫小馆这张秒杀券现在还剩几张可以领？");
+    request.setQuery("青枫小馆这张秒杀券现在还能领取几张？");
     when(tools.supports("listShopVouchers")).thenReturn(true);
     when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong()))
         .thenReturn(voucherSnapshot("AVAILABLE"));
@@ -188,7 +189,7 @@ class ReadOnlyAgentServiceTest {
             call, end(false, "活动当前不可参与。", "[]"));
     when(model.completeBounded(anyString(), anyString(), anyInt()))
         .thenReturn("{\"supported\":false}");
-    request.setQuery("这张券还剩几张，节假日也能用吗？");
+    request.setQuery("这张券还能领几张，节假日也能用吗？");
     assertEquals("INSUFFICIENT_EVIDENCE", status());
     request.setQuery("这张券还剩几张？");
     assertEquals("INSUFFICIENT_EVIDENCE", status());
@@ -200,6 +201,7 @@ class ReadOnlyAgentServiceTest {
     voucher.put("voucherId", "9");
     voucher.put("shopId", "2");
     voucher.put("availability", availability);
+    voucher.put("rules", HOLIDAY_RULE);
     if ("AVAILABLE".equals(availability)) {
       voucher.put("stock", 2);
     }
@@ -207,6 +209,74 @@ class ReadOnlyAgentServiceTest {
     found.put("status", "OK");
     found.put("data", Collections.singletonMap("items", Collections.singletonList(voucher)));
     return found;
+  }
+
+  @Test
+  void mixedStockAndHolidayUsesMatchingRuntimeAndCurrentRuleEvidence() throws Exception {
+    stockAndHolidayEvidence(HOLIDAY_RULE);
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("VOUCHER_STOCK_RULE", result.get("answerOrigin"));
+    assertTrue(result.get("answer").toString().contains("还剩 2 张"));
+    assertTrue(result.get("answer").toString().contains(HOLIDAY_RULE));
+    assertEquals(1, ((List<?>) result.get("sources")).size());
+    verify(tools).sourcesCurrent(anyList(), anyLong());
+    verify(model, never()).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void mixedScopeDoesNotCombineAStockObservationWithAConflictingRule() throws Exception {
+    stockAndHolidayEvidence("法定节假日可以使用。");
+    when(model.completeBounded(anyString(), anyString(), anyInt()))
+        .thenReturn("{\"supported\":false}");
+    assertEquals("INSUFFICIENT_EVIDENCE", status());
+    verify(model).completeBounded(anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void mixedStockAndHolidayRechecksTheRuleVersionBeforeAnswering() throws Exception {
+    stockAndHolidayEvidence(HOLIDAY_RULE);
+    when(tools.sourcesCurrent(anyList(), anyLong())).thenReturn(false);
+    assertEquals("STALE_EVIDENCE", status());
+  }
+
+  private void stockAndHolidayEvidence(String ruleText) throws Exception {
+    request.setShopId(2L);
+    request.setVoucherId(9L);
+    request.setQuery("这张券还能领几张，法定节假日能用吗？");
+    Map<String, Object> rule = new LinkedHashMap<>();
+    rule.put("kind", "VOUCHER_RULE");
+    rule.put("shopId", "2");
+    rule.put("voucherId", "9");
+    rule.put("sourceKey", "holiday-rule");
+    rule.put("version", 1);
+    rule.put("text", ruleText);
+    Map<String, Object> knowledge = new LinkedHashMap<>();
+    knowledge.put("status", "OK");
+    knowledge.put("data", Collections.singletonMap("evidence", Collections.singletonList(rule)));
+    when(tools.supports("listShopVouchers")).thenReturn(true);
+    when(tools.execute(eq("listShopVouchers"), anyMap(), any(), anyLong()))
+        .thenReturn(voucherSnapshot("AVAILABLE"));
+    when(tools.execute(eq("searchKnowledge"), anyMap(), any(), anyLong())).thenReturn(knowledge);
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(calls("stock", "listShopVouchers", "{}"),
+            calls("rule", "searchKnowledge", "{}"),
+            end(false, "根据查询剩余两张，法定节假日可以使用。", "[1]"));
+  }
+
+  @Test
+  void bookingAndPetPolicyKeepsBothQuestionsWithTheModel() throws Exception {
+    request.setShopId(2L);
+    request.setQuery("怎么订位？还能带宠物吗？");
+    bookingSearch("2");
+    when(model.toolTurn(anyList(), anyList(), anyInt()))
+        .thenReturn(calls("booking", "searchKnowledge", "{}"),
+            end(true, "宠物规定需要向店家确认。", "[]"));
+
+    Map<String, Object> result = agent.query(request).getData();
+    assertEquals("NEEDS_CLARIFICATION", result.get("status"));
+    assertEquals("宠物规定需要向店家确认。", result.get("answer"));
+    verify(model, times(2)).toolTurn(anyList(), anyList(), anyInt());
+    verify(tools, never()).sourcesCurrent(anyList(), anyLong());
   }
 
   @Test

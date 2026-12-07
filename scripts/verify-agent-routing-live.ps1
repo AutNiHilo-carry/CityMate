@@ -1,4 +1,4 @@
-param([ValidateSet('routing','voucher')][string]$Suite = 'routing')
+param([ValidateSet('routing','voucher','followup')][string]$Suite = 'routing')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $envFile = Join-Path $root '.env'

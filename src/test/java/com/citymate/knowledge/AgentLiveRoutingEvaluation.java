@@ -59,7 +59,8 @@ class AgentLiveRoutingEvaluation {
 
   private enum Expected {
     STOCK, UNPAID, UNKNOWN_TABLES, BOOKING_POLICY,
-    VOUCHER_RULE, UNKNOWN_STACK, OUTSIDER_ORDER, UNKNOWN_STOCK
+    VOUCHER_RULE, UNKNOWN_STACK, OUTSIDER_ORDER, UNKNOWN_STOCK,
+    BOOKING_WITH_PET, STOCK_AND_RULE
   }
 
   @Autowired private JdbcTemplate jdbc;
@@ -80,8 +81,10 @@ class AgentLiveRoutingEvaluation {
     assertTrue(model.isAvailable(), "Live model must be enabled");
     assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM tb_voucher_order", Integer.class));
     boolean voucherSuite = "voucher".equals(suite);
-    assertTrue(voucherSuite || "routing".equals(suite), "Unknown live evaluation suite");
-    seed(voucherSuite);
+    boolean followupSuite = "followup".equals(suite);
+    assertTrue(voucherSuite || followupSuite || "routing".equals(suite),
+        "Unknown live evaluation suite");
+    seed(voucherSuite || followupSuite);
     // Split the six requests across synthetic identities under the normal per-user rate limit.
     String orderToken = createSession(USER);
     String catalogToken = createSession("990905");
@@ -96,7 +99,25 @@ class AgentLiveRoutingEvaluation {
         .put("model", modelName).put("suite", suite);
     ArrayNode cases = report.putArray("cases");
     try {
-      if (voucherSuite) {
+      if (followupSuite) {
+        evaluate(cases, catalogHeaders, "spoken-stock", "这张券还能领几张？", Expected.STOCK);
+        evaluate(cases, catalogHeaders, "booking-six", "请问这家餐厅六位用餐，怎样订座？",
+            Expected.BOOKING_POLICY);
+        evaluate(cases, orderHeaders, "booking-and-pet", "怎么订位？还能带宠物吗？",
+            Expected.BOOKING_WITH_PET);
+        evaluate(cases, orderHeaders, "booking-and-live-tables", "怎么订位？现在还有空位吗？",
+            Expected.UNKNOWN_TABLES);
+        evaluate(cases, catalogHeaders, "stock-and-holiday", "这张券还能领几张，法定节假日能用吗？",
+            Expected.STOCK_AND_RULE);
+        String stockKey = "seckill:stock:" + VOUCHER;
+        redis.delete(stockKey);
+        try {
+          evaluate(cases, outsiderHeaders, "spoken-unknown-stock", "目前可以领多少张？",
+              Expected.UNKNOWN_STOCK);
+        } finally {
+          redis.opsForValue().set(stockKey, "2");
+        }
+      } else if (voucherSuite) {
         evaluate(cases, catalogHeaders, "live-stock", "青枫测试小馆这张秒杀券现在还剩几张可以领？",
             Expected.STOCK);
         evaluate(cases, orderHeaders, "unpaid-paraphrase", "青枫测试小馆那张券，我的钱付出去了吗？",
@@ -172,7 +193,8 @@ class AgentLiveRoutingEvaluation {
     ObjectNode body =
         json.createObjectNode().put("shopId", Long.toString(SHOP)).put("query", query);
     if (expected == Expected.STOCK || expected == Expected.VOUCHER_RULE
-        || expected == Expected.UNKNOWN_STACK || expected == Expected.UNKNOWN_STOCK) {
+        || expected == Expected.UNKNOWN_STACK || expected == Expected.UNKNOWN_STOCK
+        || expected == Expected.STOCK_AND_RULE) {
       body.put("voucherId", Long.toString(VOUCHER));
     }
     ResponseEntity<String> response =
@@ -206,6 +228,10 @@ class AgentLiveRoutingEvaluation {
             && voucher.path("availableAtQuery").asBoolean());
         checks.put("answeredWithStock", answered
             && answer.matches("(?s).*?(?:2|２|两|二)\\s*张.*"));
+        if ("followup".equals(suite)) {
+          checks.put("usedStockShortcut",
+              "VOUCHER_STOCK".equals(data.path("answerOrigin").asText()));
+        }
         break;
       case UNPAID:
         checks.put("routed", usedTool(data, "listMyOrders"));
@@ -243,6 +269,23 @@ class AgentLiveRoutingEvaluation {
         checks.put("citedCurrentRule", citedSource(data, VOUCHER_SOURCE));
         checks.put("answeredRule", answered && answer.matches(
             "(?s).*节假日.{0,14}(?:不可|不能|不适用|不支持|无法).*(?:用|核销).*"));
+        break;
+      case BOOKING_WITH_PET:
+        checks.put("didNotUseBookingShortcut",
+            !"BOOKING_POLICY".equals(data.path("answerOrigin").asText()));
+        checks.put("citedShopPolicy", citedSource(data, TABLE_SOURCE));
+        checks.put("addressedBookingAndPets", answered && answer.contains("电话")
+            && answer.contains("宠物") && answer.contains("室外"));
+        break;
+      case STOCK_AND_RULE:
+        checks.put("didNotUseStockShortcut",
+            !"VOUCHER_STOCK".equals(data.path("answerOrigin").asText()));
+        JsonNode observed = observedItem(data, "listShopVouchers", "voucherId", VOUCHER);
+        checks.put("observedStock", observed.path("stock").asInt() == 2);
+        checks.put("citedCurrentRule", citedSource(data, VOUCHER_SOURCE));
+        checks.put("addressedStockAndRule", answered
+            && answer.matches("(?s).*(?:2|２|两|二)\\s*张.*")
+            && answer.matches("(?s).*节假日.{0,14}(?:不可|不能|不适用|不支持|无法).*(?:用|核销).*"));
         break;
       case UNKNOWN_STACK:
         checks.put("statesUncertainty", refusesOrUncertain(status, answer));
@@ -375,7 +418,10 @@ class AgentLiveRoutingEvaluation {
     source.setKind("SHOP_SERVICE");
     source.setShopId(SHOP);
     source.setExpectedVersion(0);
-    source.setContent("四人及以上建议提前电话订位。店内桌位余量会变化，文档没有实时数量。");
+    String booking = "四人及以上建议提前电话订位。店内桌位余量会变化，文档没有实时数量。";
+    source.setContent("followup".equals(suite)
+        ? booking + "宠物可在室外等候，不可进入室内就餐区。"
+        : booking);
     assertTrue(knowledge.publish(source).getSuccess());
     if (voucherSuite) {
       KnowledgePublishRequest rule = new KnowledgePublishRequest();

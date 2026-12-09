@@ -1,0 +1,478 @@
+{
+  "codeCommit": "20578949415fc51a17793adf9e6843e0ad5751fe",
+  "rerunCommand": "powershell -NoProfile -File scripts/run-logic-audit.ps1 -Mode cache-ablation",
+  "runs": [
+    {
+      "runId": "b0c1ca20e82b474e9bad6fb9c4ee557d",
+      "sourceManifestSha256": "431a7a94a82d2df54a04e01a2889b389c1f61ac8bbfaa0dc22c3c0858518bc26",
+      "reportSha256": "4430a92084971a55d0a793fe25e0ab0b3b991ff624a4ce769bb8ccfdc29427d6",
+      "medianOfRoundPercentiles": [
+        {
+          "localCache": "warm",
+          "memcachedEnabled": false,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 1.808772,
+          "medianRoundP99Ms": 2.136717
+        },
+        {
+          "localCache": "warm",
+          "memcachedEnabled": true,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 1.406105,
+          "medianRoundP99Ms": 1.681443
+        },
+        {
+          "localCache": "forced-miss",
+          "memcachedEnabled": false,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 3.804323,
+          "medianRoundP99Ms": 4.615002
+        },
+        {
+          "localCache": "forced-miss",
+          "memcachedEnabled": true,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 3.258172,
+          "medianRoundP99Ms": 4.373113
+        }
+      ],
+      "generatedAt": "2026-12-09T06:01:29.868Z",
+      "scope": "One JVM with loopback HTTP; sequential hot-shop latency, not capacity. Cold local mode advances the Caffeine generation before every measured request.",
+      "endpoint": "GET /shop/1",
+      "java": "1.8.0_504",
+      "cpuAvailableToJvm": 28,
+      "warmupPerRound": 120,
+      "requestsPerRound": 300,
+      "rounds": [
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 2.177045,
+          "p95Ms": 3.433704,
+          "p99Ms": 7.204729,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 2.809536,
+          "p95Ms": 4.126129,
+          "p99Ms": 5.097019,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 2.527676,
+          "p95Ms": 3.624447,
+          "p99Ms": 5.001859,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.983436,
+          "p95Ms": 1.596433,
+          "p99Ms": 2.061394,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.883599,
+          "p95Ms": 2.712886,
+          "p99Ms": 2.986277,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.827596,
+          "p95Ms": 1.215777,
+          "p99Ms": 1.385831,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.842241,
+          "p95Ms": 1.350731,
+          "p99Ms": 2.066164,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.710423,
+          "p95Ms": 2.56535,
+          "p99Ms": 2.800774,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 1.078099,
+          "p95Ms": 1.738335,
+          "p99Ms": 1.977055,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.662607,
+          "p95Ms": 2.891897,
+          "p99Ms": 3.744368,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 2.44458,
+          "p95Ms": 4.479832,
+          "p99Ms": 5.172795,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.792471,
+          "p95Ms": 1.835629,
+          "p99Ms": 2.207269,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 3.993235,
+          "p95Ms": 4.749047,
+          "p99Ms": 5.733809,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.964381,
+          "p95Ms": 1.781915,
+          "p99Ms": 1.938628,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.611283,
+          "p95Ms": 0.818307,
+          "p99Ms": 1.044304,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 2.212085,
+          "p95Ms": 3.482517,
+          "p99Ms": 4.132985,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        }
+      ]
+    },
+    {
+      "runId": "734fffd3319e49a89736577fb1356743",
+      "sourceManifestSha256": "431a7a94a82d2df54a04e01a2889b389c1f61ac8bbfaa0dc22c3c0858518bc26",
+      "reportSha256": "94b2c4fabd36a445b08a981b917904355fa86a770f1191f4af80c9867939cc09",
+      "medianOfRoundPercentiles": [
+        {
+          "localCache": "warm",
+          "memcachedEnabled": false,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 1.09607,
+          "medianRoundP99Ms": 1.327943
+        },
+        {
+          "localCache": "warm",
+          "memcachedEnabled": true,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 0.85661,
+          "medianRoundP99Ms": 0.996702
+        },
+        {
+          "localCache": "forced-miss",
+          "memcachedEnabled": false,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 2.702675,
+          "medianRoundP99Ms": 3.304374
+        },
+        {
+          "localCache": "forced-miss",
+          "memcachedEnabled": true,
+          "measuredRequests": 1200,
+          "medianRoundP95Ms": 1.899101,
+          "medianRoundP99Ms": 2.267575
+        }
+      ],
+      "generatedAt": "2026-12-09T06:02:41.579Z",
+      "scope": "One JVM with loopback HTTP; sequential hot-shop latency, not capacity. Cold local mode advances the Caffeine generation before every measured request.",
+      "endpoint": "GET /shop/1",
+      "java": "1.8.0_504",
+      "cpuAvailableToJvm": 28,
+      "warmupPerRound": 120,
+      "requestsPerRound": 300,
+      "rounds": [
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 1.687906,
+          "p95Ms": 3.04606,
+          "p99Ms": 5.589892,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 2.654151,
+          "p95Ms": 3.867617,
+          "p99Ms": 4.859727,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 2.09714,
+          "p95Ms": 3.224461,
+          "p99Ms": 3.952769,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.712744,
+          "p95Ms": 0.921928,
+          "p99Ms": 1.053894,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.819834,
+          "p95Ms": 2.881879,
+          "p99Ms": 3.416779,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.936448,
+          "p95Ms": 1.736516,
+          "p99Ms": 2.18894,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.910306,
+          "p95Ms": 1.408059,
+          "p99Ms": 1.694205,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.449374,
+          "p95Ms": 2.08996,
+          "p99Ms": 2.459815,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.605112,
+          "p95Ms": 0.791293,
+          "p99Ms": 0.939509,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 0.933794,
+          "p95Ms": 1.141138,
+          "p99Ms": 1.357974,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.545532,
+          "p95Ms": 2.456611,
+          "p99Ms": 2.931529,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.587063,
+          "p95Ms": 0.740395,
+          "p99Ms": 0.894979,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.127866,
+          "p95Ms": 1.708243,
+          "p99Ms": 2.075335,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 0.0,
+          "memcachedHits": 300.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.55941,
+          "p95Ms": 0.78408,
+          "p99Ms": 0.961681,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": true,
+          "localCache": "warm",
+          "successes": 300,
+          "p50Ms": 0.59242,
+          "p95Ms": 0.741865,
+          "p99Ms": 0.914161,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 300.0,
+          "redisHits": 0.0,
+          "memcachedHits": 0.0
+        },
+        {
+          "memcachedEnabled": false,
+          "localCache": "forced-miss",
+          "successes": 300,
+          "p50Ms": 1.397665,
+          "p95Ms": 2.52347,
+          "p99Ms": 3.191969,
+          "mysqlLoads": 0.0,
+          "caffeineHits": 0.0,
+          "redisHits": 300.0,
+          "memcachedHits": 0.0
+        }
+      ]
+    }
+  ]
+}

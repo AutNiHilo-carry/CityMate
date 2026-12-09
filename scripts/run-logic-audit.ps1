@@ -1,4 +1,4 @@
-param([ValidateSet('reproduce','regression','broker','redis-reproduce','reliability')][string]$Mode='regression')
+param([ValidateSet('reproduce','regression','broker','redis-reproduce','reliability','cache-ablation')][string]$Mode='regression')
 $ErrorActionPreference='Stop'
 $projectDir=Split-Path $PSScriptRoot -Parent
 $runId=[Guid]::NewGuid().ToString('N')
@@ -30,6 +30,7 @@ try {
   $compose+=@('-f',$overridePath)
   if ($Mode -eq 'reproduce') {$tests='AccessGuardRoutingTest,OrderExpiryBatchTest,VoucherOrderReliabilityTest#nonexistentOrdinaryVoucherDoesNotCommitItsSerializationSlot,MetricsPathSecurityTest'}
   elseif ($Mode -eq 'redis-reproduce') {$tests='SeckillCompensationIntegrationTest#invalidNumericStockDoesNotDestroyTheOwnerNeededForRetry'}
+  elseif ($Mode -eq 'cache-ablation') {$tests='CacheBenchmarkIntegrationTest#compareMemcacheWithTheSameRedisAndLocalCache'}
   elseif ($Mode -eq 'broker') {$tests='RocketMqIntegrationTest,KafkaBehaviorIntegrationTest,CacheCdcIntegrationTest,CanalPauseRecoveryIntegrationTest,ExperienceIntegrationTest'}
   elseif ($Mode -eq 'reliability') {$tests='MessagingIntegrationTest,OutboxRelayMetricsTest,CacheCdcIntegrationTest,CanalPauseRecoveryIntegrationTest,CanalBatchTest,CacheChangeProjectorTest'}
   else {$tests='*Test,!RedissonTest,!CacheBenchmarkIntegrationTest,!CacheCdcIntegrationTest,!CanalPauseRecoveryIntegrationTest,!KafkaBehaviorIntegrationTest,!RocketMqIntegrationTest,!ExperienceIntegrationTest,!IndependentTransactionProfileIntegrationTest,!TransactionBaselineIntegrationTest'}
@@ -61,7 +62,7 @@ cp -a /workspace/pom.xml /workspace/config /workspace/src /tmp/citymate-audit/
 cd /tmp/citymate-audit
 LC_ALL=C find pom.xml config src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > /evidence/sources.sha256
 set +e
-mvn -B -Dtest=__TESTS__ -DargLine=-Xmx512m -Dspring.test.context.cache.maxSize=1 -Dcitymate.script-loading-test=true -Dcitymate.evidence.dir=/evidence/integration-evidence test
+mvn -B -Dtest=__TESTS__ -DargLine=-Xmx512m -Dspring.test.context.cache.maxSize=1 -Dcitymate.script-loading-test=true -Dcitymate.cache.ablation=__ABLATION__ -Dcitymate.evidence.dir=/evidence/integration-evidence test
 result=$?
 set -e
 mkdir -p /evidence/reports
@@ -72,7 +73,7 @@ elif [ "$result" -eq 0 ]; then
 fi
 exit $result
 '@
-    $auditCommand=$auditCommand.Replace('__TESTS__',$tests).Replace("`r",'')
+    $auditCommand=$auditCommand.Replace('__TESTS__',$tests).Replace('__ABLATION__',([string]($Mode -eq 'cache-ablation')).ToLowerInvariant()).Replace("`r",'')
     & docker @compose run --rm --no-deps audit sh -c $auditCommand *> $logPath
     $testExit=$LASTEXITCODE
   } finally {$ErrorActionPreference=$prior}

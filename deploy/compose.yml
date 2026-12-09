@@ -123,6 +123,7 @@ services:
       - uploads:/usr/share/nginx/citymate-images:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./demo-images.conf:/etc/nginx/citymate-demo-images.conf:ro
+      - ${CITYMATE_TRUSTED_PROXY_CONFIG:-./trusted-proxy.default.conf}:/etc/nginx/citymate-trusted-proxy.conf:ro
     depends_on:
       java:
         condition: service_started

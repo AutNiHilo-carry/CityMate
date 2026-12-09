@@ -81,13 +81,17 @@ curl -i 'http://127.0.0.1:8080/api/shop-type/list'
 
 `image-init` 的 Exited(0) 表示种子图片初始化完成。默认包里的种子目录为空，服务仍可正常启动。已提供的种子图片会复制到 `uploads` 卷中，保留同路径的现有图片。用户上传也保存在独立于发布包的 `uploads` 持久卷中，升级时复用该卷。web 的健康检查经过 `/api/actuator/health`，等待 Java 启动后才能 healthy。
 
-网页端口为 `127.0.0.1:8080`；Java 8081 仅绑定服务器本机；MySQL、Redis、Memcache不发布宿主端口。公网访问通过 Nginx，管理运维 `/api/ops/` 和 Prometheus 路由不在该入口公开。Nginx 重写 X-Forwarded-For，Java按 native策略恢复访客地址，避免所有人被简单当成同一个代理 IP限流。
+网页端口为 `127.0.0.1:8080`，Java 8081 仅绑定服务器本机。MySQL、Redis 和 Memcached 不发布宿主端口。网页 Nginx 屏蔽 `/api/ops/` 和 Prometheus 路由，并把核验后的客户端地址转给 Java 用于限流。默认以直接连接 Nginx 的地址为准。
 
 ## 5. HTTPS 和公网入口
 
 默认网页入口绑定服务器本机 `127.0.0.1:8080`。需要分享给外部体验者时，在宿主机或受信任的入口配置 HTTPS 反向代理，将流量转发到该回环地址。安全组开放 HTTPS 入口的 443 端口，原有直连 8080 的公网放行规则可以关闭。证书和域名由部署环境提供。
 
-核对外部浏览器能通过 HTTPS 访问，并确认直接从外部访问 8080 和 8081 无法连接。若上游代理导致 IP 限流汇聚到同一个地址，应在部署时只信任受控代理提供的来源信息。
+双层代理部署时，外层 HTTPS 入口需要覆盖客户端传入的 `X-Forwarded-For`。如果外层本身是直接面向访客的 Nginx，可用 `proxy_set_header X-Forwarded-For $remote_addr;`。在发布目录创建 `trusted-proxy.local.conf`，为每个受控上游写一行 `set_real_ip_from <地址>;`。这里填内层 Nginx 实际观察到的上游连接地址，容器网络下它可能和上游的监听地址不同。
+
+在发布目录的 `.env` 添加 `CITYMATE_TRUSTED_PROXY_CONFIG=./trusted-proxy.local.conf`，执行 `docker compose up -d --force-recreate web`。只填写受控代理的精确地址，并限制其他客户端直连该信任入口。升级时保留这份站点配置和 `.env`。
+
+验收时确认外部浏览器可通过 HTTPS 访问，8080 和 8081 无法从外部直连。再从两个独立客户端检查同一限流接口，在其中一个客户端触发限流后，另一个客户端仍可正常访问。
 
 ### 容器之间无法通信时
 

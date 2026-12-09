@@ -11,7 +11,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILES = (
     'Dockerfile', '.dockerignore', '.env.example', 'compose.yml',
-    'nginx.conf', 'demo-images.conf', 'init-env.sh', 'init-images.sh', 'README.md',
+    'nginx.conf', 'demo-images.conf', 'trusted-proxy.default.conf',
+    'init-env.sh', 'init-images.sh', 'README.md',
 )
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif'}
 FRONTEND_NOTICE_FILES = {'vendor/licenses/vue-2.5.16.txt', 'vendor/licenses/element-ui.txt'}

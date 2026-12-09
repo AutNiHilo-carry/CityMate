@@ -4,6 +4,10 @@
 
 本次代码验收以 `757b5bfd` 的干净检出为准。隔离回归、真实中间件和前端测试的运行标识见 [验收与实验摘录](evidence/acceptance-2026-12-07.json)。同页记录两轮合成题评测和历史压测、故障恢复的摘要与原件哈希。历史压测数字沿用原运行口径。
 
+提交 `eb28825` 已推送并通过 GitHub Actions 基础 CI。中间件套件采用上文的本地隔离证据。[远端 CI 记录](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48242663185)
+
+12 月 9 日用该版本的 JAR、Edge 浏览器及真实模型跑通合成场景的商户对比、规则引用、确认前零下单、免费券领取和本人订单查询。首轮留下空知识库与查券审核未完成的记录，复跑先发布合成规则资料。另用独立隔离库验证同一领取凭证重复提交返回 HTTP 409，按原领取编号仍可查询原订单，库中只有一笔订单。[浏览器与重复提交验收摘要](evidence/browser-acceptance-2026-12-09.json)
+
 历史记录包括 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md) 和 [预构建 JAR 的 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示可按本页走查。已推送版本的 CI 与手动集成验收见 [Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml)。
 
 Actions 中基础 CI 和手动集成验收的产物保留 30 天。仓库内的历史摘录保留运行编号和原件哈希，完整原件位置见各自报告。[Phase 6K 崩溃恢复摘录](evidence/phase6k-2026-11-09.json) · [Agent 两轮真实链路摘录](evidence/agent-live-journey-2026-11-27.json)

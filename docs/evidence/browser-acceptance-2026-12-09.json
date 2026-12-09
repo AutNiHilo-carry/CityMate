@@ -1,0 +1,180 @@
+{
+  "codeCommit": "eb288258280193fdc22964b7e12161131da9758b",
+  "githubActions": {
+    "runId": 48242663185,
+    "baseCi": "success",
+    "optionalReliability": "skipped"
+  },
+  "jarSha256": "307bcd3a2f53b4792e52e5fb4d0e4b6c52856cbd4e55fb3e908bea537aeb32cd",
+  "scope": "Local isolated Docker, synthetic shops and free voucher, real Edge browser and model transport.",
+  "browserReplayAssertion": "The browser harness expected 200 for a consumed claim ticket. The isolated contract check below verifies the intended rejection and lookup.",
+  "repeatConfirmationContract": {
+    "firstConfirmationHttp": 200,
+    "repeatedConfirmationHttp": 409,
+    "repeatedConfirmationRejected": true,
+    "claimLookupHttp": 200,
+    "claimLookupMatchesOriginal": true,
+    "orderCount": 1,
+    "freeVoucherReceived": true,
+    "temporaryLoginRemoved": true,
+    "originalReportSha256": "418baaf200554f426abb8e34ef9ffd767536bc1beeebe6ba8f5b098f5d374d53"
+  },
+  "runs": [
+    {
+      "runId": "4f286571b430419fb31761acf752b624",
+      "checkedAt": "2026-12-09T06:27:26.184Z",
+      "originalReportSha256": "48e161fbfb05792ff5faa6e4b4cbda9079c3c2aa8649a1105216814f6881aa6a",
+      "allAutomatedChecksPassed": false,
+      "temporaryLoginRemoved": true,
+      "browserResponsesMocked": false,
+      "realPayment": false,
+      "explicitClaimPosts": 0,
+      "cases": [
+        {
+          "name": "find-shops",
+          "http": 200,
+          "status": "ANSWERED",
+          "elapsedMs": 9003
+        },
+        {
+          "name": "platform-rules",
+          "http": 200,
+          "status": "NO_EVIDENCE",
+          "elapsedMs": 62
+        },
+        {
+          "name": "coupon-rules",
+          "http": 200,
+          "status": "SUPPORT_CHECK_UNAVAILABLE",
+          "elapsedMs": 5332
+        }
+      ],
+      "checks": [
+        {
+          "name": "real_model_shop_search",
+          "passed": true
+        },
+        {
+          "name": "comparison_of_live_tool_results",
+          "passed": true
+        },
+        {
+          "name": "rag_answer_has_current_source",
+          "passed": false
+        },
+        {
+          "name": "real_model_queries_selected_free_coupon",
+          "passed": false
+        },
+        {
+          "name": "claim_and_result_stages",
+          "passed": false
+        },
+        {
+          "name": "no_browser_runtime_errors",
+          "passed": true
+        }
+      ],
+      "stoppedEarly": false
+    },
+    {
+      "runId": "a5db731c9bf1440681e41948172ee58b",
+      "checkedAt": "2026-12-09T06:30:40.438Z",
+      "originalReportSha256": "a3cecc8bee289d65c94b932a59387c1ac463a55c2ab51d3f52b1ea35d68240ec",
+      "allAutomatedChecksPassed": false,
+      "temporaryLoginRemoved": true,
+      "browserResponsesMocked": false,
+      "realPayment": false,
+      "explicitClaimPosts": 2,
+      "cases": [
+        {
+          "name": "find-shops",
+          "http": 200,
+          "status": "ANSWERED",
+          "elapsedMs": 9534
+        },
+        {
+          "name": "platform-rules",
+          "http": 200,
+          "status": "ANSWERED",
+          "elapsedMs": 4351
+        },
+        {
+          "name": "coupon-rules",
+          "http": 200,
+          "status": "ANSWERED",
+          "elapsedMs": 7430
+        },
+        {
+          "name": "order-result",
+          "http": 200,
+          "status": "ANSWERED",
+          "elapsedMs": 6356
+        }
+      ],
+      "checks": [
+        {
+          "name": "synthetic_platform_faq_published",
+          "passed": true
+        },
+        {
+          "name": "real_model_shop_search",
+          "passed": true
+        },
+        {
+          "name": "comparison_of_live_tool_results",
+          "passed": true
+        },
+        {
+          "name": "rag_answer_has_current_source",
+          "passed": true
+        },
+        {
+          "name": "source_version_resolves",
+          "passed": true
+        },
+        {
+          "name": "real_model_queries_selected_free_coupon",
+          "passed": true
+        },
+        {
+          "name": "preview_does_not_create_an_order",
+          "passed": true
+        },
+        {
+          "name": "free_demo_order_held_in_database",
+          "passed": true
+        },
+        {
+          "name": "only_one_explicit_free_claim_post",
+          "passed": true
+        },
+        {
+          "name": "claim_creates_one_or_reuses_existing_order",
+          "passed": true
+        },
+        {
+          "name": "real_model_order_result_matches_owned_order",
+          "passed": true
+        },
+        {
+          "name": "received_state_has_explicit_tool_meaning",
+          "passed": true
+        },
+        {
+          "name": "answer_confirms_received_without_unknown_state",
+          "passed": true
+        },
+        {
+          "name": "repeat_claim_reuses_original_order",
+          "passed": false
+        },
+        {
+          "name": "no_browser_runtime_errors",
+          "passed": true
+        }
+      ],
+      "stoppedEarly": false
+    }
+  ]
+}

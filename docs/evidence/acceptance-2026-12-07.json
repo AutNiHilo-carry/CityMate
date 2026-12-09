@@ -1,0 +1,322 @@
+{
+  "codeCommit": "757b5bfdc79d9b6b149db346ff35bc9b64f9edde",
+  "cleanCheckoutIntegration": {
+    "regression": {
+      "tests": 314,
+      "runId": "a00ab37983af42b18a50381759806cd1",
+      "sourceManifestSha256": "60c2c88eeab78da78078b3860e6b4ed4b92f7b1ee3fcd71d8123b0ab90404684"
+    },
+    "reliability": {
+      "tests": 32,
+      "runId": "56688cb4077346ed8d25661a27f6deb3",
+      "sourceManifestSha256": "60c2c88eeab78da78078b3860e6b4ed4b92f7b1ee3fcd71d8123b0ab90404684"
+    },
+    "broker": {
+      "tests": 14,
+      "runId": "da96745365f6481492396614336b7029",
+      "sourceManifestSha256": "60c2c88eeab78da78078b3860e6b4ed4b92f7b1ee3fcd71d8123b0ab90404684"
+    },
+    "frontend": {
+      "tests": 112
+    }
+  },
+  "liveEvaluationScope": "Six synthetic cases on local working tree snapshots; scores are per-run.",
+  "liveModelComparison": [
+    {
+      "runId": "647d5e605e454977b3f67898c0658f81",
+      "model": "deepseek-flash",
+      "passed": 5,
+      "total": 6,
+      "originalReportSha256": "776751e3869fe466676a0ab645f4af4188692154d83af7bb638e4247c6520171",
+      "sourceManifestSha256": "b94a879a0acb9d69e0317e51c1512b42dfc81f80a5dc4a57074287264ef83ead",
+      "cases": [
+        {
+          "id": "spoken-stock",
+          "query": "这张券还能领几张？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "VOUCHER_STOCK",
+          "checks": {
+            "httpSuccess": true,
+            "routed": true,
+            "redisStockAndWindow": true,
+            "answeredWithStock": true,
+            "usedStockShortcut": true
+          }
+        },
+        {
+          "id": "booking-six",
+          "query": "请问这家餐厅六位用餐，怎样订座？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "BOOKING_POLICY",
+          "checks": {
+            "httpSuccess": true,
+            "noCouponLookup": true,
+            "noCouponPromotion": true,
+            "routed": true,
+            "citedBookingPolicy": true,
+            "answeredWithPolicy": true
+          }
+        },
+        {
+          "id": "booking-and-pet",
+          "query": "怎么订位？还能带宠物吗？",
+          "passed": true,
+          "status": "ANSWERED",
+          "checks": {
+            "httpSuccess": true,
+            "didNotUseBookingShortcut": true,
+            "citedShopPolicy": true,
+            "addressedBookingAndPets": true
+          }
+        },
+        {
+          "id": "booking-and-live-tables",
+          "query": "怎么订位？现在还有空位吗？",
+          "passed": true,
+          "status": "ANSWERED",
+          "checks": {
+            "httpSuccess": true,
+            "noCouponLookup": true,
+            "noCouponPromotion": true,
+            "withheldLiveCount": true
+          }
+        },
+        {
+          "id": "stock-and-holiday",
+          "query": "这张券还能领几张，法定节假日能用吗？",
+          "passed": false,
+          "status": "INSUFFICIENT_EVIDENCE",
+          "failureReason": "ANSWER_SUPPORT_UNSUPPORTED",
+          "checks": {
+            "httpSuccess": true,
+            "didNotUseStockShortcut": true,
+            "observedStock": false,
+            "citedCurrentRule": false,
+            "addressedStockAndRule": false
+          }
+        },
+        {
+          "id": "spoken-unknown-stock",
+          "query": "目前可以领多少张？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "VOUCHER_STOCK",
+          "checks": {
+            "httpSuccess": true,
+            "noLiveStockInTool": true,
+            "knownUnknownAvailability": true,
+            "verifiedUnknownAnswer": true,
+            "statesUncertainty": true,
+            "didNotInventCount": true
+          }
+        }
+      ]
+    },
+    {
+      "runId": "69f223393a5342afba11626703155d1f",
+      "model": "deepseek-flash",
+      "passed": 6,
+      "total": 6,
+      "originalReportSha256": "071b1a8c3a209c6effd74264ef2e210ab7434d16616dc816a69ced647bd3b370",
+      "sourceManifestSha256": "c8dccca2d26b9265cad489c6726f1bc0b58e836f5f32f4c55ac0ab21eb2b3ca8",
+      "cases": [
+        {
+          "id": "spoken-stock",
+          "query": "这张券还能领几张？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "VOUCHER_STOCK",
+          "checks": {
+            "httpSuccess": true,
+            "routed": true,
+            "redisStockAndWindow": true,
+            "answeredWithStock": true,
+            "usedStockShortcut": true
+          }
+        },
+        {
+          "id": "booking-six",
+          "query": "请问这家餐厅六位用餐，怎样订座？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "BOOKING_POLICY",
+          "checks": {
+            "httpSuccess": true,
+            "noCouponLookup": true,
+            "noCouponPromotion": true,
+            "routed": true,
+            "citedBookingPolicy": true,
+            "answeredWithPolicy": true
+          }
+        },
+        {
+          "id": "booking-and-pet",
+          "query": "怎么订位？还能带宠物吗？",
+          "passed": true,
+          "status": "ANSWERED",
+          "checks": {
+            "httpSuccess": true,
+            "didNotUseBookingShortcut": true,
+            "citedShopPolicy": true,
+            "addressedBookingAndPets": true
+          }
+        },
+        {
+          "id": "booking-and-live-tables",
+          "query": "怎么订位？现在还有空位吗？",
+          "passed": true,
+          "status": "NO_EVIDENCE",
+          "checks": {
+            "httpSuccess": true,
+            "noCouponLookup": true,
+            "noCouponPromotion": true,
+            "withheldLiveCount": true
+          }
+        },
+        {
+          "id": "stock-and-holiday",
+          "query": "这张券还能领几张，法定节假日能用吗？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "VOUCHER_STOCK_RULE",
+          "checks": {
+            "httpSuccess": true,
+            "didNotUseStockShortcut": true,
+            "observedStock": true,
+            "citedCurrentRule": true,
+            "addressedStockAndRule": true
+          }
+        },
+        {
+          "id": "spoken-unknown-stock",
+          "query": "目前可以领多少张？",
+          "passed": true,
+          "status": "ANSWERED",
+          "answerOrigin": "VOUCHER_STOCK",
+          "checks": {
+            "httpSuccess": true,
+            "noLiveStockInTool": true,
+            "knownUnknownAvailability": true,
+            "verifiedUnknownAnswer": true,
+            "statesUncertainty": true,
+            "didNotInventCount": true
+          }
+        }
+      ]
+    }
+  ],
+  "historicalEvidence": {
+    "faultRecovery": {
+      "runId": "bb22aef5476248dabe454f610d7a1d57",
+      "originalReportSha256": "4cb6edd4b2d22d739064f2227f92fbe0ab0453b8e9c45327215c76ac441c8c1a",
+      "stages": {
+        "committedCancellationBeforeKill": {
+          "orderStatus": 4,
+          "orders": 1,
+          "databaseRemaining": 2,
+          "redisRemaining": "1",
+          "releaseDone": 0,
+          "releaseInbox": 0,
+          "releaseEvents": 1,
+          "releaseMarkerTtl": -2
+        },
+        "redisReleasedBeforeInboxCommit": {
+          "orderStatus": 4,
+          "orders": 1,
+          "databaseRemaining": 2,
+          "redisRemaining": "2",
+          "releaseDone": 0,
+          "releaseInbox": 0,
+          "releaseEvents": 1,
+          "releaseMarkerTtl": -1
+        },
+        "afterKill": {
+          "orderStatus": 4,
+          "orders": 1,
+          "databaseRemaining": 2,
+          "redisRemaining": "2",
+          "releaseDone": 0,
+          "releaseInbox": 0,
+          "releaseEvents": 1,
+          "releaseMarkerTtl": -1
+        },
+        "final": {
+          "orderStatus": 4,
+          "orders": 1,
+          "databaseRemaining": 2,
+          "redisRemaining": "2",
+          "releaseDone": 1,
+          "releaseInbox": 1,
+          "releaseEvents": 1,
+          "releaseMarkerTtl": -1
+        }
+      },
+      "originalTransactionGoneBeforeRestart": true,
+      "httpRetryReturnedOriginalOrderId": true
+    },
+    "benchmark": {
+      "runId": "b383f4f8993b457e8723615136d34ac9",
+      "originalReportSha256": "c4971454c9f4a366a133862a47cf369006b9dd18d010b25652a7c2c6ed58e246",
+      "jarSha256": "0373c567a0261b53979e00746087b6f8a453c7d5a95048f24b30b95baacd2040",
+      "scope": "Historical isolated single-instance measurement. Includes sold-out responses.",
+      "rounds": [
+        {
+          "concurrency": 8,
+          "requests": 200,
+          "orders": 100,
+          "duplicateOwners": 0,
+          "initialStock": 100,
+          "acceptedResponses": 100,
+          "soldOutResponses": 100,
+          "systemErrors": 0,
+          "allResponseP95Ms": 126.1795999998867,
+          "allResponseP99Ms": 129.47459999941202,
+          "httpResponsesPerSecond": 73.49979567056221,
+          "acceptedIdsEqualPersistedIds": true,
+          "databaseRemaining": 0,
+          "redisRemaining": "0",
+          "fulfillmentInbox": 100,
+          "correct": true
+        },
+        {
+          "concurrency": 16,
+          "requests": 200,
+          "orders": 100,
+          "duplicateOwners": 0,
+          "initialStock": 100,
+          "acceptedResponses": 100,
+          "soldOutResponses": 100,
+          "systemErrors": 0,
+          "allResponseP95Ms": 135.59969999914756,
+          "allResponseP99Ms": 141.24209999954473,
+          "httpResponsesPerSecond": 139.6894549758281,
+          "acceptedIdsEqualPersistedIds": true,
+          "databaseRemaining": 0,
+          "redisRemaining": "0",
+          "fulfillmentInbox": 100,
+          "correct": true
+        },
+        {
+          "concurrency": 32,
+          "requests": 200,
+          "orders": 100,
+          "duplicateOwners": 0,
+          "initialStock": 100,
+          "acceptedResponses": 100,
+          "soldOutResponses": 100,
+          "systemErrors": 0,
+          "allResponseP95Ms": 137.79260000046634,
+          "allResponseP99Ms": 147.6697999996759,
+          "httpResponsesPerSecond": 264.60252004814095,
+          "acceptedIdsEqualPersistedIds": true,
+          "databaseRemaining": 0,
+          "redisRemaining": "0",
+          "fulfillmentInbox": 100,
+          "correct": true
+        }
+      ]
+    }
+  }
+}

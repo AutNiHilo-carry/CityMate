@@ -1,8 +1,10 @@
 # CityMate：演示与证据导航
 
-整理日期：2026-11-09。目的：用一条交易业务讲清实现、恢复责任与验证结果。配套 [简历与讲解](RESUME_AND_INTERVIEW.md)。本页为操作手册与既有证据导航，本轮未重新启动业务容器、录制视频或执行压测。
+更新日期为 2026-12-09。用秒杀履约和助手查券两条业务链路说明实现、恢复责任及验证结果。配套材料见 [简历与讲解](RESUME_AND_INTERVIEW.md)。
 
-历史记录包括 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md) 和 [预构建 JAR 的 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示可按本页走查。当前提交的基础 CI 与手动集成验收产物可在 [Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml) 查看。
+本次代码验收以 `757b5bfd` 的干净检出为准。隔离回归、真实中间件和前端测试的运行标识见 [验收与实验摘录](evidence/acceptance-2026-12-07.json)。同页记录两轮合成题评测和历史压测、故障恢复的摘要与原件哈希。历史压测数字沿用原运行口径。
+
+历史记录包括 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md) 和 [预构建 JAR 的 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示可按本页走查。已推送版本的 CI 与手动集成验收见 [Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml)。
 
 Actions 中基础 CI 和手动集成验收的产物保留 30 天。仓库内的历史摘录保留运行编号和原件哈希，完整原件位置见各自报告。[Phase 6K 崩溃恢复摘录](evidence/phase6k-2026-11-09.json) · [Agent 两轮真实链路摘录](evidence/agent-live-journey-2026-11-27.json)
 

@@ -2,11 +2,13 @@
 
 更新日期为 2026-12-09。用秒杀履约和助手查券两条业务链路说明实现、恢复责任及验证结果。配套材料见 [简历与讲解](RESUME_AND_INTERVIEW.md)。
 
-本次代码验收以 `757b5bfd` 的干净检出为准。隔离回归、真实中间件和前端测试的运行标识见 [验收与实验摘录](evidence/acceptance-2026-12-07.json)。同页记录两轮合成题评测和历史压测、故障恢复的摘要与原件哈希。历史压测数字沿用原运行口径。
-
-提交 `eb28825` 已推送并通过 GitHub Actions 基础 CI。中间件套件采用上文的本地隔离证据。[远端 CI 记录](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48242663185)
-
-12 月 9 日用该版本的 JAR、Edge 浏览器及真实模型跑通合成场景的商户对比、规则引用、确认前零下单、免费券领取和本人订单查询。首轮留下空知识库与查券审核未完成的记录，复跑先发布合成规则资料。另用独立隔离库验证同一领取凭证重复提交返回 HTTP 409，按原领取编号仍可查询原订单，库中只有一笔订单。[浏览器与重复提交验收摘要](evidence/browser-acceptance-2026-12-09.json)
+| 验收场景 | 版本 | 结果与证据 |
+| --- | --- | --- |
+| GitHub Actions 完整隔离回归 | `6384a2d` | 基础 CI 及主回归 314 项、Canal/Outbox 32 项、RocketMQ/Kafka 等中间件 14 项均通过。套件间有重复用例。[运行与产物](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48247301403) · [运行编号与校验值](evidence/delivery-verification-2026-12-09.json) |
+| 真实模型与浏览器领取 | `eb28825` | 用合成店铺和免费券跑通找店、引用规则、明确确认和本人查单。首轮空知识库与查券审核结果保留在记录中。[真实链路验收](evidence/browser-acceptance-2026-12-09.json) |
+| 浏览器收到 409 后恢复 | `eb28825` JAR | 9 项通过。固定查券的模型答复，使用真实领取接口重放同一凭证。页面查回原订单并清除待确认状态，数据库仅一笔订单。[恢复证据](evidence/delivery-verification-2026-12-09.json) |
+| Java 8 本地隔离回归 | `757b5bfd` | Java 主回归 314 项、可靠性 32 项、中间件 14 项、前端 112 项通过。同页附两轮模型合成题和历史实验摘要。[本地验收摘录](evidence/acceptance-2026-12-07.json) |
+| Memcached 消融 | `2057894` | 两次固定热点串行对照，逐轮记录实际命中层、回源和延迟。[消融结果](evidence/memcached-ablation-2026-12-09.json) |
 
 历史记录包括 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md) 和 [预构建 JAR 的 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示可按本页走查。已推送版本的 CI 与手动集成验收见 [Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml)。
 

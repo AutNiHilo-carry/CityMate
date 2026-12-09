@@ -6,7 +6,7 @@
 
 [本地启动](#快速启动) · [轻量部署](deploy/README.md) · [演示与证据导航](docs/DEMO_AND_EVIDENCE.md) · [课程来源与贡献](CONTRIBUTIONS.md)
 
-GitHub Actions 记录各提交的基础 CI 结果。手动启用 `reliability` 可运行应用回归、Canal 与 Outbox、RocketMQ 与 Kafka 三组隔离测试，并分别下载报告。[Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml) · [隔离回归](#隔离回归) · [阶段记录](docs/PROJECT_STATUS.md)
+版本 `6384a2d` 已通过 GitHub Actions 基础 CI 和三组隔离集成测试。主回归 314 项、Canal/Outbox 32 项、RocketMQ/Kafka 等中间件 14 项均通过，套件间有重复用例。[远端运行与产物](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48247301403) · [隔离回归](#隔离回归) · [阶段记录](docs/PROJECT_STATUS.md)
 
 **详细教程：[项目 Wiki](wiki/README.md)**。包含 13 章和接口附录，按业务问题、方案推导、源码讲解、操作验证与常见问题展开。
 
@@ -224,6 +224,8 @@ npm --prefix frontend test
 
 [缓存性能记录](docs/cache-benchmark.json) 在单实例、固定热点、并发 8、每阶段 10000 请求、预热 200 的条件下，该报告生成于 **2026-10-11 12:54:47（北京时间）**，记录约 4922 → 9332 QPS，测量阶段详情回源 10000 → 0。该记录用于说明特定查询场景的优化，不能推导全站或秒杀容量。
 
+另有两次固定热点串行的 Memcached 消融，分别测量 Caffeine 持续命中和强制未命中的延迟，并记录实际命中层和回源次数。[Memcached 消融数据](docs/evidence/memcached-ablation-2026-12-09.json)
+
 2026-10-30 的本地启动与功能验收：构建、30 项后端单元测试、12 项前端测试和 22 项真实 HTTP 检查通过。未重新压测、未执行完整隔离集成回归，详情见 [本地验收记录](docs/citymate-baseline-2026-10-30.md)。
 
 ### 可选监控
@@ -246,7 +248,7 @@ docker compose -p citymate -f dev/docker-compose.yml --profile monitoring up -d
 
 ## CityMate DeepSeek 规则问答
 
-新增需要登录的 `POST /knowledge/answer`：复用 BM25 证据，调用 DeepSeek，返回回答和服务器来源，并在生成后复查版本。含无证据兜底、引用校验、限流、并发上限和超时处理。默认关闭，需通过环境变量配置 Key；已完成一次真实模型联调，系统性质量评测尚待完成。详见 [DeepSeek 接入说明](docs/citymate-deepseek.md)。[AI 助手页面](http://127.0.0.1:8080/assistant.html) 保留规则问答，并新增 `/agent/query` 智能查询入口；尚未接 SSE，单 Agent 的验证范围独立记录。
+登录后可使用 `POST /knowledge/answer` 查询带版本引用的规则，也可使用 `/agent/query` 查询商户、优惠券和本人订单。模型能力默认关闭，配置 DeepSeek Key 后启用。规则问答包含无证据处理、引用校验、版本复查和调用限制。真实模型在同一组 6 道合成题上的两轮结果为 5/6 和 6/6，其中包含按预期拒答的用例。浏览器领取与恢复另有专项验收。[DeepSeek 接入说明](docs/citymate-deepseek.md) · [模型与浏览器证据](docs/DEMO_AND_EVIDENCE.md)
 
 ## 当前实现范围
 

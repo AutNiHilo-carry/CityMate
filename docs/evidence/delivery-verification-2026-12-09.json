@@ -1,0 +1,116 @@
+{
+  "remoteReliability": {
+    "repository": "AutNiHilo-carry/CityMate",
+    "commit": "6384a2d8d10b978dcf5c9c1d890ec430896e54d7",
+    "runId": 48247301403,
+    "conclusion": "success",
+    "url": "https://github.com/AutNiHilo-carry/CityMate/actions/runs/48247301403",
+    "tests": [
+      {
+        "mode": "regression",
+        "jobId": 148108849445,
+        "auditRunId": "ae7d046df5df45ae9282e392b5de38e7",
+        "tests": 314,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": {
+          "id": 16257870125,
+          "name": "integration-regression-6384a2d8d10b978dcf5c9c1d890ec430896e54d7-1",
+          "digest": "sha256:ce88c82d7b59d3aff1bd8e984b356ca94a592f8c9f9cc26a309ec700713498c0",
+          "expires_at": "2027-01-08T06:54:59Z",
+          "expired": false,
+          "size_in_bytes": 475020
+        }
+      },
+      {
+        "mode": "reliability",
+        "jobId": 148108849605,
+        "auditRunId": "34e0dbcff616406abad606cedc90208d",
+        "tests": 32,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": {
+          "id": 16257650931,
+          "name": "integration-reliability-6384a2d8d10b978dcf5c9c1d890ec430896e54d7-1",
+          "digest": "sha256:a24a2b9b2c0f99ed41c415d6cffa73dbce7f8e43fbe04c618f9cc37db65ba0ee",
+          "expires_at": "2027-01-08T06:55:07Z",
+          "expired": false,
+          "size_in_bytes": 96787
+        }
+      },
+      {
+        "mode": "broker",
+        "jobId": 148108849541,
+        "auditRunId": "69aecc268cb14fb287716e37c3a6d96d",
+        "tests": 14,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": {
+          "id": 16257009194,
+          "name": "integration-broker-6384a2d8d10b978dcf5c9c1d890ec430896e54d7-1",
+          "digest": "sha256:3e272cb4e5cbe2147fa486f36a7e2c7422601613b2b7cd271a36710b1f32fc4c",
+          "expires_at": "2027-01-08T06:56:17Z",
+          "expired": false,
+          "size_in_bytes": 106111
+        }
+      }
+    ]
+  },
+  "browserClaimRecovery": {
+    "runId": "fee2d80303884888b620616ea0962966",
+    "codeCommit": "eb288258280193fdc22964b7e12161131da9758b",
+    "auditedMain": "6384a2d8d10b978dcf5c9c1d890ec430896e54d7",
+    "jarSha256": "307bcd3a2f53b4792e52e5fb4d0e4b6c52856cbd4e55fb3e908bea537aeb32cd",
+    "reportSha256": "9a92935253e93cc6f217262f34029099ee846b54964cb3ba47e66ec88629bcef",
+    "scriptSha256": "0fe0e08b0e8c1e3c9eba4da8a6afa6c8531e4836520583b14db3ed9d1defe929",
+    "mockedRoutes": [
+      "/api/agent/query"
+    ],
+    "businessEndpoints": "Live on isolated Docker",
+    "firstConfirmationHttp": 200,
+    "repeatedConfirmationHttp": 409,
+    "newOrdersCreated": 1,
+    "temporaryLoginRemoved": true,
+    "checks": [
+      {
+        "name": "live_preview_provides_recovery_fixture",
+        "passed": true
+      },
+      {
+        "name": "preview_does_not_create_an_order",
+        "passed": true
+      },
+      {
+        "name": "consumed_claim_is_rejected",
+        "passed": true
+      },
+      {
+        "name": "browser_resolves_original_claim",
+        "passed": true
+      },
+      {
+        "name": "browser_clears_uncertain_state",
+        "passed": true
+      },
+      {
+        "name": "free_demo_order_held_in_database",
+        "passed": true
+      },
+      {
+        "name": "only_one_explicit_free_claim_post",
+        "passed": true
+      },
+      {
+        "name": "claim_creates_one_or_reuses_existing_order",
+        "passed": true
+      },
+      {
+        "name": "no_browser_runtime_errors",
+        "passed": true
+      }
+    ]
+  }
+}

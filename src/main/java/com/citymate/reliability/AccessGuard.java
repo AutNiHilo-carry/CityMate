@@ -4,13 +4,19 @@ import cn.hutool.json.JSONUtil;
 import com.citymate.dto.Result;
 import com.citymate.service.IOperationAuditService;
 import com.citymate.utils.UserHolder;
+import io.lettuce.core.RedisCommandTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.util.UrlPathHelper;
@@ -18,11 +24,17 @@ import org.springframework.web.util.UrlPathHelper;
 @Component
 public class AccessGuard implements HandlerInterceptor {
   private static final UrlPathHelper PATHS = new UrlPathHelper();
+  private static final long DEGRADED_KNOWLEDGE_WINDOW = TimeUnit.MINUTES.toNanos(1);
+  private static final int DEGRADED_KNOWLEDGE_PER_IP = 6;
+  private static final int DEGRADED_KNOWLEDGE_TOTAL = 30;
 
   @Resource
   private IOperationAuditService operationAuditService;
 
   private final RateLimiter limits;
+  private final Map<String, Integer> degradedKnowledgeByIp = new HashMap<>();
+  private long degradedKnowledgeWindowStarted = System.nanoTime();
+  private int degradedKnowledgeTotal;
 
   @Value("${citymate.catalog-admin-ids:}")
   private String admins;
@@ -69,9 +81,7 @@ public class AccessGuard implements HandlerInterceptor {
         && !limits.allow("experience-ip:" + req.getRemoteAddr(), 60, 60000)) {
       return reject(res, 429, "体验请求较多，请稍后重试");
     }
-    if (read
-        && path.startsWith("/knowledge/")
-        && !limits.allow("knowledge-ip:" + req.getRemoteAddr(), 60, 60000)) {
+    if (read && isPublicKnowledgeRead(path) && !allowPublicKnowledgeRead(req.getRemoteAddr())) {
       return reject(res, 429, "知识查询较多，请稍后重试");
     }
     boolean login = path.equals("/user/code") || path.equals("/user/login");
@@ -112,6 +122,40 @@ public class AccessGuard implements HandlerInterceptor {
     return true;
   }
 
+  private boolean allowPublicKnowledgeRead(String address) {
+    try {
+      return limits.allow("knowledge-ip:" + address, 60, 60000);
+    } catch (RedisConnectionFailureException | QueryTimeoutException unavailable) {
+      if (unavailable instanceof QueryTimeoutException
+          && !(unavailable.getMostSpecificCause() instanceof RedisCommandTimeoutException)) {
+        throw unavailable;
+      }
+      return allowDegradedKnowledgeRead(address);
+    }
+  }
+
+  private synchronized boolean allowDegradedKnowledgeRead(String address) {
+    long now = System.nanoTime();
+    if (now - degradedKnowledgeWindowStarted >= DEGRADED_KNOWLEDGE_WINDOW) {
+      degradedKnowledgeWindowStarted = now;
+      degradedKnowledgeTotal = 0;
+      degradedKnowledgeByIp.clear();
+    }
+    int used = degradedKnowledgeByIp.getOrDefault(address, 0);
+    if (degradedKnowledgeTotal >= DEGRADED_KNOWLEDGE_TOTAL
+        || used >= DEGRADED_KNOWLEDGE_PER_IP) {
+      return false;
+    }
+    // Store only successful admissions, bounding the map by the per-instance budget.
+    degradedKnowledgeByIp.put(address, used + 1);
+    degradedKnowledgeTotal++;
+    return true;
+  }
+
+  private static boolean isPublicKnowledgeRead(String path) {
+    return path.equals("/knowledge/search") || path.startsWith("/knowledge/sources/");
+  }
+
   public static boolean isPublicRead(HttpServletRequest request) {
     String method = request.getMethod();
     String path = PATHS.getPathWithinApplication(request);
@@ -121,7 +165,7 @@ public class AccessGuard implements HandlerInterceptor {
             && (path.startsWith("/shop/")
                 || path.startsWith("/shop-type/")
                 || path.startsWith("/voucher/")
-                || path.startsWith("/knowledge/")
+                || isPublicKnowledgeRead(path)
                 || path.equals("/blog/hot")
                 || path.equals("/blog/of/shop")
                 || path.equals("/blog/search")

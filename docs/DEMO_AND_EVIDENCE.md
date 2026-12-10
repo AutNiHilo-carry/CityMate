@@ -10,6 +10,15 @@
 | Java 8 本地隔离回归 | `757b5bfd` | Java 主回归 314 项、可靠性 32 项、中间件 14 项、前端 112 项通过。同页附两轮模型合成题和历史实验摘要。[本地验收摘录](evidence/acceptance-2026-12-07.json) |
 | Memcached 消融 | `2057894` | 两次固定热点串行对照，逐轮记录实际命中层、回源和延迟。[消融结果](evidence/memcached-ablation-2026-12-09.json) |
 
+浏览器恢复可以单独复跑。在可丢弃数据的本地开发环境启动前后端、导入演示数据并构建 JAR，在装有 Edge 的 Windows 上执行下列命令。它使用演示账号和免费普通券，固定查券答复，无需模型密钥。取得真实确认回执和重复提交的 `409` 后，脚本会验证页面查回原单。结果和截图写入 `target/agent-live-journey/<runId>/`，免费演示订单留在该测试库。[演示数据准备](DEMO_DATA_AND_BUSINESS_2026-11-17.md)
+
+```powershell
+npm.cmd install --prefix target/ui-audit-tools --no-save playwright-core@1.65.0
+node scripts/audit-agent-live-journey.cjs --verify-claim-recovery
+```
+
+脚本默认使用 `127.0.0.1:8080` 和 Compose 项目 `citymate`。使用另一个已导入演示数据的隔离实例时，可通过 `CITYMATE_JOURNEY_BASE` 和 `CITYMATE_JOURNEY_PROJECT` 指定对应的回环地址和项目名。
+
 历史记录包括 [逻辑审计与修复](LOGIC_AUDIT_2026-11-09.md) 和 [预构建 JAR 的 17 项 HTTP 验收](LOCAL_RELEASE_2026-11-09.md)。本人登录后的领取演示可按本页走查。已推送版本的 CI 与手动集成验收见 [Actions 运行记录](https://github.com/AutNiHilo-carry/CityMate/actions/workflows/verify.yml)。
 
 Actions 中基础 CI 和手动集成验收的产物保留 30 天。仓库内的历史摘录保留运行编号和原件哈希，完整原件位置见各自报告。[Phase 6K 崩溃恢复摘录](evidence/phase6k-2026-11-09.json) · [Agent 两轮真实链路摘录](evidence/agent-live-journey-2026-11-27.json)

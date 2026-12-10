@@ -6,7 +6,9 @@
 
 [本地启动](#快速启动) · [轻量部署](deploy/README.md) · [演示与证据导航](docs/DEMO_AND_EVIDENCE.md) · [课程来源与贡献](CONTRIBUTIONS.md)
 
-版本 `6384a2d` 已通过 GitHub Actions 基础 CI 和三组隔离集成测试。主回归 314 项、Canal/Outbox 32 项、RocketMQ/Kafka 等中间件 14 项均通过，套件间有重复用例。[远端运行与产物](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48247301403) · [隔离回归](#隔离回归) · [阶段记录](docs/PROJECT_STATUS.md)
+仓库尚未声明统一开源许可。课程底座、种子 SQL 和关联素材的再分发授权仍待确认，第三方组件的许可按各自文件记录。[许可与资源分发范围](CONTRIBUTIONS.md#第三方来源与授权)
+
+最终验收版本 `2ec707d` 通过 GitHub Actions 基础 CI 和三组隔离集成测试。主回归 317 项、Canal/Outbox 32 项、RocketMQ/Kafka 等中间件 14 项均通过，套件间有重复用例。[远端运行与产物](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48482508896) · [隔离回归](#隔离回归) · [阶段记录](docs/PROJECT_STATUS.md)
 
 **详细教程：[项目 Wiki](wiki/README.md)**。包含 13 章和接口附录，按业务问题、方案推导、源码讲解、操作验证与常见问题展开。
 
@@ -225,6 +227,8 @@ npm --prefix frontend test
 [缓存性能记录](docs/cache-benchmark.json) 在单实例、固定热点、并发 8、每阶段 10000 请求、预热 200 的条件下，该报告生成于 **2026-10-11 12:54:47（北京时间）**，记录约 4922 → 9332 QPS，测量阶段详情回源 10000 → 0。该记录用于说明特定查询场景的优化，不能推导全站或秒杀容量。
 
 另有两次固定热点串行的 Memcached 消融，分别测量 Caffeine 持续命中和强制未命中的延迟，并记录实际命中层和回源次数。[Memcached 消融数据](docs/evidence/memcached-ablation-2026-12-09.json)
+
+秒杀压测单独记录全部 HTTP 响应速率与最终订单数。履约延迟以受理到履约完成的链路时间计。[指标口径与原始记录](docs/DEMO_AND_EVIDENCE.md#性能指标口径)
 
 2026-10-30 的本地启动与功能验收：构建、30 项后端单元测试、12 项前端测试和 22 项真实 HTTP 检查通过。未重新压测、未执行完整隔离集成回归，详情见 [本地验收记录](docs/citymate-baseline-2026-10-30.md)。
 

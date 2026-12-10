@@ -1,0 +1,228 @@
+{
+  "testedCommit": "2ec707d690c6aff2ba918f3bdd93e940c028655e",
+  "redisOutage": {
+    "jarSha256": "244e55d853f4bbdb9c8391e3243159e1b16d541026a115866e5b230dd557735f",
+    "sourceManifestSha256": "61503b7418affeda677e7f8da5a270058a1562b9aac4e48942dbf0e1e1307583",
+    "baseCommit": "2ec707d690c6aff2ba918f3bdd93e940c028655e",
+    "checkoutHadChanges": false,
+    "scope": "Isolated loopback HTTP with Redis stopped; fixture FAQ stored in MySQL.",
+    "checks": {
+      "searchStillUsesStoredEvidence": true,
+      "currentSourceStillReadable": true,
+      "localBudgetLimitsSameAddress": true,
+      "anonymousModelStillDenied": true,
+      "loginFailsClosed": true,
+      "seckillFailsClosed": true,
+      "normalRedisRateLimitResumes": true
+    },
+    "resourcesCleaned": true
+  },
+  "releasePreflight": {
+    "repoHead": "2ec707d690c6aff2ba918f3bdd93e940c028655e",
+    "runtimeBuild": "2ec707d690c6aff2ba918f3bdd93e940c028655e",
+    "archiveSha256": "c5f9ebf38f57b7dee0c9939af149dafaa6edead47e13462a1b619401c5fa8a33",
+    "jarSha256": "244e55d853f4bbdb9c8391e3243159e1b16d541026a115866e5b230dd557735f",
+    "manifestFilesVerified": 50,
+    "nginxConfigSha256": "ebe0e37d250e281da9b66d3d3f88d9bf205abefb49306728fca0d0b8c208da62",
+    "composeSha256": "a1a12ea6c9b27415f49096688a1f02c0673bee52fbc2725a03306f514c6d35ab",
+    "packagedDefaultSha256": "36cb1ab3b4df1c86a52aa01df03724954641139ff97132278532846a8d37fb4c",
+    "publicHttps": false,
+    "testTopology": "Loopback-only TLS edge; two simulated clients with distinct forwarded addresses.",
+    "checks": {
+      "initPreservesCredentials": true,
+      "tlsHomepage": true,
+      "javaHealth": true,
+      "publicCatalog": true,
+      "opsHidden": true,
+      "metricsHidden": true,
+      "anonymousOrdersDenied": true,
+      "defaultIgnoresForwardedAddress": true,
+      "nginxConfigValidation": true,
+      "trustedEdgeKeepsClientAddresses": true,
+      "clientsHaveIndependentLimits": true,
+      "untrustedConnectionCannotOverrideAddress": true,
+      "privateRoutesRemainProtected": true
+    },
+    "defaultIpIsolation": {
+      "firstClientAllowedCount": 60,
+      "firstClientRequest61": 429,
+      "secondClientFirstRequest": 429,
+      "elapsedMs": 1391
+    },
+    "trustedProxyIpIsolation": {
+      "firstClientAllowedCount": 60,
+      "firstClientRequest61": 429,
+      "secondClientFirstRequest": 200,
+      "elapsedMs": 1500
+    },
+    "stackCleanupPassed": true
+  },
+  "securitySnapshot": {
+    "commit": "2ec707d690c6aff2ba918f3bdd93e940c028655e",
+    "checkedTrackedFiles": 604,
+    "trackedSensitivePaths": [],
+    "credentialPatternMatchPaths": [],
+    "forbiddenPackagePaths": [],
+    "checks": {
+      "loopbackWebAndApi": true,
+      "noBackendServicePortPublishing": true,
+      "exampleCredentialsEmpty": true,
+      "demoLoginAndMockPaymentDisabled": true,
+      "noTrustByDefault": true
+    },
+    "scope": "Tracked working snapshot and package contents; no local environment files or Git history scanned."
+  },
+  "browserRecovery": {
+    "runId": "078406b8562e4e1ea199f271aaad33c7",
+    "jarSha256": "244e55d853f4bbdb9c8391e3243159e1b16d541026a115866e5b230dd557735f",
+    "testedScriptSha256": "b466fdda6f2bcde4290bb842d6997aab23e068488e8529d43eba5c957e2ce47a",
+    "originalReportSha256": "afd33a3db703d827a7d04fe9f6050bf672ba61e61fe203d0a04450cb15b7579b",
+    "realModelCalls": 0,
+    "mockedRoutes": [
+      "/api/agent/query"
+    ],
+    "firstConfirmationHttp": 200,
+    "repeatedConfirmationHttp": 409,
+    "newOrdersCreated": 1,
+    "browserConfirmationPosts": 1,
+    "checks": [
+      {
+        "name": "live_preview_provides_recovery_fixture",
+        "passed": true
+      },
+      {
+        "name": "preview_does_not_create_an_order",
+        "passed": true
+      },
+      {
+        "name": "consumed_claim_is_rejected",
+        "passed": true
+      },
+      {
+        "name": "browser_resolves_original_claim",
+        "passed": true
+      },
+      {
+        "name": "browser_clears_uncertain_state",
+        "passed": true
+      },
+      {
+        "name": "free_demo_order_held_in_database",
+        "passed": true
+      },
+      {
+        "name": "only_one_explicit_free_claim_post",
+        "passed": true
+      },
+      {
+        "name": "claim_creates_one_or_reuses_existing_order",
+        "passed": true
+      },
+      {
+        "name": "no_browser_runtime_errors",
+        "passed": true
+      }
+    ],
+    "temporaryLoginRemoved": true
+  },
+  "modelEvaluation": {
+    "scope": "Same six synthetic prompts on two different local source snapshots. Includes expected refusal.",
+    "runs": [
+      {
+        "runId": "647d5e605e454977b3f67898c0658f81",
+        "model": "deepseek-flash",
+        "passed": 5,
+        "total": 6,
+        "originalReportSha256": "776751e3869fe466676a0ab645f4af4188692154d83af7bb638e4247c6520171",
+        "sourceManifestSha256": "b94a879a0acb9d69e0317e51c1512b42dfc81f80a5dc4a57074287264ef83ead"
+      },
+      {
+        "runId": "69f223393a5342afba11626703155d1f",
+        "model": "deepseek-flash",
+        "passed": 6,
+        "total": 6,
+        "originalReportSha256": "071b1a8c3a209c6effd74264ef2e210ab7434d16616dc816a69ced647bd3b370",
+        "sourceManifestSha256": "c8dccca2d26b9265cad489c6726f1bc0b58e836f5f32f4c55ac0ab21eb2b3ca8"
+      }
+    ]
+  },
+  "localArchive": {
+    "artifact": "experiments.zip",
+    "sha256": "e1709e2e1ff17d8b919487101789bae645320ec9805959a14c6a56fe3919c86e",
+    "archivedFileCount": 29
+  },
+  "publicHttps": "pending authorization and target environment",
+  "independentExternalReproduction": "pending external environment",
+  "courseResourceRedistribution": "permission unconfirmed",
+  "githubActions": {
+    "runId": 48482508896,
+    "commit": "2ec707d690c6aff2ba918f3bdd93e940c028655e",
+    "url": "https://github.com/AutNiHilo-carry/CityMate/actions/runs/48482508896",
+    "conclusion": "success",
+    "basicSuite": {
+      "jobId": 148933324421,
+      "artifact": {
+        "id": 16371355401,
+        "name": "verification-2ec707d690c6aff2ba918f3bdd93e940c028655e-1",
+        "digest": "sha256:2e30f63e30515e08a5348cd21582d7bce23da7391d23175576a8e1634fd70e61",
+        "expires_at": "2027-01-09T05:50:23Z",
+        "expired": false,
+        "size_in_bytes": 259872
+      }
+    },
+    "suites": [
+      {
+        "mode": "regression",
+        "jobId": 148933324741,
+        "auditRunId": "e2e560687ada49c0af9892c55eea862c",
+        "tests": 317,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": {
+          "id": 16369544507,
+          "name": "integration-regression-2ec707d690c6aff2ba918f3bdd93e940c028655e-1",
+          "digest": "sha256:d665af16fdc7a2e173099401dc0af084570901f572a5ee0fa031bed0e69979bd",
+          "expires_at": "2027-01-09T05:51:38Z",
+          "expired": false,
+          "size_in_bytes": 475355
+        }
+      },
+      {
+        "mode": "reliability",
+        "jobId": 148933324797,
+        "auditRunId": "52dbfe5ed7404a0db9eb2ea575d5f3e5",
+        "tests": 32,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": {
+          "id": 16371660632,
+          "name": "integration-reliability-2ec707d690c6aff2ba918f3bdd93e940c028655e-1",
+          "digest": "sha256:c8b9cd6cd16e0bdc66d4faf52eac8e311a471add85106b3eec174e5b555dae96",
+          "expires_at": "2027-01-09T05:51:37Z",
+          "expired": false,
+          "size_in_bytes": 96765
+        }
+      },
+      {
+        "mode": "broker",
+        "jobId": 148933324724,
+        "auditRunId": "f8ae64940e254b7f9f05757bda4e41b6",
+        "tests": 14,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": {
+          "id": 16371151280,
+          "name": "integration-broker-2ec707d690c6aff2ba918f3bdd93e940c028655e-1",
+          "digest": "sha256:97b4d90acb8084afd4044d9d57d0601a4ec7849d54f2d9425a5f264d2b00f354",
+          "expires_at": "2027-01-09T05:52:38Z",
+          "expired": false,
+          "size_in_bytes": 105346
+        }
+      }
+    ],
+    "locallyArchivedArtifactCount": 4
+  }
+}

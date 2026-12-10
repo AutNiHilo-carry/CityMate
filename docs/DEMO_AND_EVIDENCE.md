@@ -1,6 +1,8 @@
 # CityMate：演示与证据导航
 
-更新日期为 2026-12-09。用秒杀履约和助手查券两条业务链路说明实现、恢复责任及验证结果。配套材料见 [简历与讲解](RESUME_AND_INTERVIEW.md)。
+更新日期为 2026-12-10。用秒杀履约和助手查券两条业务链路说明实现、恢复责任及验证结果。配套材料见 [简历与讲解](RESUME_AND_INTERVIEW.md)。
+
+最终验收版本为 `2ec707d`。基础 CI 与三组远端可靠性集成均通过。Redis 停机、代理 IP 隔离、发布包、权限检查和浏览器 `409` 专项，以及各报告的版本与校验值均有记录。[最终验收证据](evidence/final-acceptance-2026-12-10.json) · [远端回归](https://github.com/AutNiHilo-carry/CityMate/actions/runs/48482508896)
 
 | 验收场景 | 版本 | 结果与证据 |
 | --- | --- | --- |
@@ -72,6 +74,20 @@ Actions 中基础 CI 和手动集成验收的产物保留 30 天。仓库内的�
 这些是选定窗口、合成订单与本机隔离环境的证据，不是全故障覆盖或线上 SLA。各阶段回归存在重复，19/15/33/45 等数量不相加为独立测试总数。
 
 ## 性能与回归证据索引
+
+### 性能指标口径
+
+| 指标 | 样本与结果 | 统计范围 |
+| --- | --- | --- |
+| 商户详情查询 QPS | 历史单实例固定热点 `GET /shop/1`，并发 8，约 4922 → 9332 QPS，P99 6.583 → 4.151 ms | 只测热点读取。[查询压测原始记录](cache-benchmark.json) |
+| 秒杀入口 HTTP RPS | 独立 JAR 有限批次，32 并发约 264.60 响应/秒，P99 147.67 ms | 分母为该批次发送到收齐 HTTP 响应的时间，响应包含售罄。各档合计 600 请求、300 单完成对账。[入口与订单明细](PHASE6_PACKAGED_JAR_PROFILE.md#正常交易结果) |
+| 履约延迟与排空 | 分别记录从 Redis Stream 接纳到 MySQL 履约事务完成的延迟、以及观察到任务排空的时间 | 排空观察包含轮询开销。两个值分别反映单笔履约和一批任务的恢复进度。[履约对照](PHASE6_PACKAGED_JAR_PROFILE.md#同一-jar-的性能对照) |
+
+### Agent 两轮样本
+
+两轮均用 `deepseek-flash` 评估同一组 6 道合成题。题目覆盖口语库存、预约、宠物限制、实时空位、库存与节假日规则混合问法以及库存未知。通过条件包含工具和证据是否匹配、答案表述是否正确，以及缺少实时证据时能否给出预期的证据不足结果。第一次 5/6，未通过的是库存与节假日混合题。第二次 6/6，实时空位题的 `NO_EVIDENCE` 符合预期。
+
+两轮来自不同本地工作区快照。每份清单覆盖 310 个文件，差异位于 `KnowledgeServiceImpl.java`、`ReadOnlyAgentService.java` 和 `ReadOnlyAgentServiceTest.java`。归档保留两份源码清单、对应 SHA-256、原始报告、运行 ID 和逐题结果，可据此核对评测输入版本。[逐题评测与快照指纹](evidence/acceptance-2026-12-07.json)
 
 - [RocketMQ 短停机](PHASE6_PACKAGED_JAR_PROFILE.md#broker-停机期间继续受理)覆盖应用继续受理、Outbox 退避、原 Broker 重启后自动履约和双库存对账。
 - [Redis 短停机](PHASE6_PACKAGED_JAR_PROFILE.md#redis-停机时拒绝秒杀)覆盖 HTTP 503、AOF 恢复前后库存和资格比对、重试幂等。
